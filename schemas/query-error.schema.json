@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/agentic-query/query-error.schema.json",
+  "title": "AgenticQueryErrorResponse",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "query_id", "error"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "query_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "INVALID_DSL",
+            "INVALID_ARGUMENT",
+            "MYSQL_EXTENSION_UNAVAILABLE",
+            "MYSQL_CONNECTION_FAILED",
+            "MYSQL_AUTH_FAILED",
+            "MYSQL_PERMISSION_DENIED",
+            "TABLE_NOT_FOUND",
+            "QUERY_EXECUTION_FAILED"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
