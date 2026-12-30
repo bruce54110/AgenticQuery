@@ -695,6 +695,7 @@ dependencies = [
  "hashlink",
  "libduckdb-sys",
  "num-integer",
+ "r2d2",
  "strum 0.27.2",
 ]
 

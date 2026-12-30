@@ -1,0 +1,1694 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:,">
+  <title>从零注册 MCP 服务 · AgenticQuery 原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --brand: #4f46e5;
+      --brand-hover: #4338ca;
+      --brand-soft: #eef2ff;
+      --brand-border: #c7d2fe;
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-muted: #f1f4f8;
+      --text: #172033;
+      --text-secondary: #4d586b;
+      --text-muted: #647084;
+      --border: #dfe4ec;
+      --border-strong: #aeb8c8;
+      --success: #166c47;
+      --success-bg: #ecf9f1;
+      --success-border: #b7e4c7;
+      --warning: #8a5300;
+      --warning-bg: #fff8e6;
+      --warning-border: #f3d58b;
+      --danger: #b42318;
+      --danger-bg: #fff2f0;
+      --danger-border: #f5c2bd;
+      --radius-sm: 8px;
+      --radius: 12px;
+      --radius-lg: 16px;
+      --shadow-sm: 0 1px 2px rgb(23 32 51 / 5%);
+      --shadow-lg: 0 20px 50px rgb(23 32 51 / 18%);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html { scroll-behavior: auto; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      accent-color: var(--brand);
+    }
+
+    @supports not (accent-color: #4f46e5) {
+      input[type="checkbox"], input[type="radio"] {
+        appearance: none;
+        width: 20px;
+        height: 20px;
+        flex: 0 0 20px;
+        border: 2px solid var(--border-strong);
+        background: #fff;
+        display: inline-grid;
+        place-content: center;
+      }
+      input[type="checkbox"] { border-radius: 5px; }
+      input[type="radio"] { border-radius: 50%; }
+      input[type="checkbox"]::before {
+        content: ""; width: 10px; height: 6px;
+        border-left: 2px solid #fff; border-bottom: 2px solid #fff;
+        transform: rotate(-45deg) scale(0); margin-top: -2px;
+      }
+      input[type="radio"]::before {
+        content: ""; width: 10px; height: 10px; border-radius: 50%;
+        background: #fff; transform: scale(0);
+      }
+      input[type="checkbox"]:checked, input[type="radio"]:checked { background: var(--brand); border-color: var(--brand); }
+      input[type="checkbox"]:checked::before { transform: rotate(-45deg) scale(1); }
+      input[type="radio"]:checked::before { transform: scale(1); }
+    }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.55; }
+    :focus-visible { outline: 3px solid #7c3aed; outline-offset: 2px; }
+
+    h1, h2, h3, p { margin-block-start: 0; }
+    h1 { font-size: 28px; line-height: 1.25; margin-block-end: 8px; letter-spacing: -0.02em; }
+    h2 { font-size: 20px; line-height: 1.35; margin-block-end: 6px; }
+    h3 { font-size: 15px; line-height: 1.4; margin-block-end: 4px; }
+
+    code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    code { background: var(--surface-muted); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+    .json-view code { background: transparent; padding: 0; border-radius: 0; font-size: inherit; color: inherit; }
+    a { color: var(--brand); }
+
+    .visually-hidden {
+      position: absolute !important; width: 1px !important; height: 1px !important;
+      padding: 0 !important; margin: -1px !important; overflow: hidden !important;
+      clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important;
+    }
+
+    .skip-link {
+      position: fixed; inset-block-start: 8px; inset-inline-start: 8px; z-index: 100;
+      transform: translateY(-150%); background: var(--text); color: #fff;
+      padding: 10px 16px; border-radius: var(--radius-sm); text-decoration: none;
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    .topbar { background: var(--surface); border-block-end: 1px solid var(--border); position: sticky; inset-block-start: 0; z-index: 20; }
+    .topbar-inner { max-width: 1560px; margin-inline: auto; padding: 12px 28px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .brand-group, .topbar-actions, .btn-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .logo-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; font-weight: 800; display: grid; place-items: center; letter-spacing: -0.04em; }
+    .brand-name { font-weight: 700; font-size: 15px; }
+    .breadcrumb { color: var(--text-muted); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+    .env-pill { border: 1px solid var(--brand-border); background: var(--brand-soft); color: var(--brand); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; }
+
+    .page-shell { max-width: 1560px; margin-inline: auto; padding: 28px 28px 48px; }
+    .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-block-end: 22px; }
+    .page-header p { color: var(--text-secondary); margin-block-end: 12px; max-width: 880px; }
+    .principles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .principles li { background: var(--surface); border: 1px solid var(--border); color: var(--text-secondary); padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+    .principles li strong { color: var(--success); margin-inline-end: 4px; }
+
+    .layout { display: grid; grid-template-columns: 224px minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+
+    .stepper-card { position: sticky; inset-block-start: 76px; padding: 16px 12px; }
+    .progress-wrap { padding: 0 10px 12px; }
+    .progress-label { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 12px; margin-block-end: 8px; }
+    progress { width: 100%; height: 6px; accent-color: var(--brand); border: 0; border-radius: 999px; overflow: hidden; background: var(--surface-muted); }
+    progress::-webkit-progress-bar { background: var(--surface-muted); border-radius: 999px; }
+    progress::-webkit-progress-value { background: var(--brand); border-radius: 999px; }
+    .step-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+    .step-nav-btn { width: 100%; min-height: 62px; border: 1px solid transparent; background: transparent; border-radius: 10px; text-align: start; padding: 10px; display: flex; align-items: flex-start; gap: 10px; }
+    .step-nav-btn:hover { background: var(--surface-subtle); }
+    .step-nav-btn[aria-current="step"] { background: var(--brand-soft); border-color: var(--brand-border); }
+    .step-num { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 1.5px solid var(--border-strong); color: var(--text-muted); background: var(--surface); margin-block-start: 1px; }
+    .step-nav-btn[aria-current="step"] .step-num { background: var(--brand); border-color: var(--brand); color: #fff; }
+    .step-nav-btn.is-visited:not([aria-current="step"]) .step-num { background: var(--success-bg); border-color: var(--success); color: var(--success); }
+    .step-nav-text { display: grid; gap: 2px; }
+    .step-nav-title { font-weight: 650; font-size: 14px; }
+    .step-nav-sub { font-size: 12px; color: var(--text-muted); }
+    .stepper-note { margin: 14px 6px 2px; padding: 12px; border-radius: 10px; background: var(--surface-subtle); border: 1px dashed var(--border-strong); color: var(--text-secondary); font-size: 12px; }
+
+    .workspace { min-width: 0; }
+    .form-alert { margin-block-end: 16px; border: 1px solid var(--danger-border); background: var(--danger-bg); color: #7a1c13; border-radius: var(--radius); padding: 14px 16px; }
+    .form-alert h2 { font-size: 15px; margin-block-end: 6px; color: #7a1c13; }
+    .form-alert ul { margin: 0; padding-inline-start: 20px; }
+
+    .wizard-step { padding: 26px 28px 24px; scroll-margin-top: 80px; }
+    .wizard-step h2[tabindex="-1"] { scroll-margin-top: 90px; }
+    .step-heading-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-block-end: 22px; padding-block-end: 20px; border-block-end: 1px solid var(--border); }
+    .step-heading-row p { color: var(--text-secondary); margin: 4px 0 0; }
+
+    fieldset { border: 0; padding: 0; margin: 0 0 24px; min-width: 0; }
+    legend { font-weight: 700; font-size: 15px; margin-block-end: 12px; padding: 0; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .field { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-block-end: 16px; }
+    .field label, .field-label { font-weight: 600; color: var(--text); font-size: 13px; }
+    .required-star { color: var(--danger); margin-inline-start: 2px; }
+    .hint { font-size: 12px; color: var(--text-muted); }
+
+    input[type="text"], input[type="number"], input[type="date"], select, textarea {
+      width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm); background: #fff; font-size: 14px; line-height: 1.4;
+    }
+    textarea { min-height: 84px; resize: vertical; line-height: 1.5; }
+    input:hover, select:hover, textarea:hover { border-color: #7f8ba1; }
+    input:focus, select:focus, textarea:focus { border-color: var(--brand); }
+    :user-invalid, [aria-invalid="true"] { border-color: var(--danger) !important; background-color: #fffafa; }
+    input[readonly] { background: var(--surface-muted); color: var(--text-secondary); border-color: var(--border); }
+
+    .inline-check { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; font-weight: 500; }
+    .inline-check input { width: 18px; height: 18px; margin: 0; flex: 0 0 18px; }
+
+    .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 8px; font-size: 11.5px; font-weight: 600; white-space: nowrap; line-height: 1.6; }
+    .badge-neutral { background: var(--surface-muted); color: var(--text-secondary); }
+    .badge-brand { background: var(--brand-soft); color: var(--brand); }
+    .badge-auto { background: #f3efff; color: #6534b5; }
+    .badge-success { background: var(--success-bg); color: var(--success); }
+    .badge-warning { background: var(--warning-bg); color: var(--warning); }
+
+    .callout { border-radius: 10px; padding: 12px 14px; border: 1px solid var(--border); background: var(--surface-subtle); color: var(--text-secondary); font-size: 13px; margin-block-end: 18px; }
+    .callout strong { color: var(--text); }
+    .callout-info { background: #f4f6ff; border-color: #dce2ff; }
+    .callout-success { background: var(--success-bg); border-color: var(--success-border); color: #215c41; }
+    .callout-warning { background: var(--warning-bg); border-color: var(--warning-border); color: #6c4400; }
+    .callout-title { font-weight: 700; margin-block-end: 4px; color: inherit; }
+
+    details.subtle { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); margin-block-end: 16px; padding: 11px 14px; }
+    details.subtle summary { cursor: pointer; font-weight: 600; min-height: 30px; display: flex; align-items: center; }
+
+    .choice-grid { display: grid; gap: 10px; margin-block-end: 16px; }
+    .choice-card { position: relative; display: flex; align-items: flex-start; gap: 12px; border: 1px solid var(--border); border-radius: var(--radius); padding: 13px 15px; cursor: pointer; background: var(--surface); }
+    .choice-card:has(input:checked) { border-color: var(--brand); background: #fafaff; box-shadow: 0 0 0 1px var(--brand); }
+    .choice-card input[type="radio"] { width: 18px; height: 18px; margin: 3px 0 0; flex: 0 0 18px; }
+    .choice-content { flex: 1; min-width: 0; }
+    .choice-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; margin-block-end: 3px; }
+    .choice-desc { color: var(--text-secondary); font-size: 12.5px; }
+
+    .btn { min-height: 44px; padding: 8px 15px; border-radius: var(--radius-sm); border: 1px solid transparent; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
+    .btn-secondary { background: var(--surface); border-color: var(--border-strong); color: var(--text); }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-subtle); }
+    .btn-ghost { background: transparent; color: var(--brand); }
+    .btn-ghost:hover:not(:disabled) { background: var(--brand-soft); }
+    .btn-danger-ghost { background: transparent; color: var(--danger); }
+    .btn-danger-ghost:hover { background: var(--danger-bg); }
+    .btn-sm { min-height: 34px; padding: 4px 9px; font-size: 12px; }
+
+    .action-bar { background: var(--surface-subtle); border-block-start: 1px solid var(--border); padding: 16px 28px; margin: 0 -28px -24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 0 0 var(--radius) var(--radius); }
+    .action-left, .action-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .section-block { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-block-end: 18px; background: var(--surface); }
+    .section-block-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-block-end: 12px; }
+    .section-block-header p { margin: 3px 0 0; color: var(--text-muted); font-size: 12px; }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: start; padding: 10px; border-block-end: 1px solid var(--border); vertical-align: middle; }
+    th { background: var(--surface-subtle); color: var(--text-secondary); font-size: 12px; font-weight: 650; white-space: nowrap; }
+    tr:last-child td { border-block-end: 0; }
+    .table-input { min-height: 38px !important; padding: 5px 8px !important; font-size: 13px !important; }
+
+    .dataset-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .dataset-list { display: grid; gap: 6px; }
+    .dataset-tab { width: 100%; text-align: start; padding: 10px 12px; border: 1px solid var(--border); background: var(--surface); border-radius: 9px; }
+    .dataset-tab[aria-selected="true"] { background: var(--brand-soft); border-color: var(--brand); }
+    .dataset-tab strong { display: block; font-size: 13px; }
+    .dataset-tab span { font-size: 11px; color: var(--text-muted); font-family: ui-monospace, monospace; }
+
+    .builder-layout { display: grid; grid-template-columns: 214px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .tool-list-panel { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--surface-subtle); position: sticky; inset-block-start: 80px; }
+    .tool-list { display: grid; gap: 6px; margin-block: 10px; }
+    .tool-item-btn { text-align: start; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 9px 10px; }
+    .tool-item-btn:hover { background: var(--surface); }
+    .tool-item-btn[aria-current="true"] { background: var(--surface); border-color: var(--brand); box-shadow: var(--shadow-sm); }
+    .tool-item-btn strong { display: block; font-size: 13px; }
+    .tool-item-btn span { font-size: 11px; font-family: ui-monospace, monospace; color: var(--text-muted); word-break: break-all; }
+
+    .tool-meta-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; }
+    .tool-meta-grid .field:last-child { grid-column: 1 / -1; max-width: 280px; }
+    .pattern-note { background: #f6f3ff; border: 1px solid #e2dafb; color: #52349b; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-block-end: 12px; }
+
+    .pill-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill-check { position: relative; display: inline-flex; }
+    .pill-check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .pill-check span { display: inline-flex; align-items: center; min-height: 32px; padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .pill-check input:checked + span { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+    .pill-check input:focus-visible + span { outline: 3px solid #7c3aed; outline-offset: 2px; }
+
+    .param-chip { display: inline-block; background: var(--surface-muted); color: var(--text-secondary); border-radius: 5px; padding: 2px 6px; font-size: 11px; margin: 2px 3px 2px 0; font-family: ui-monospace, monospace; }
+
+    .logic-summary { background: #f5f7ff; border: 1px solid #dbe3ff; border-radius: 10px; padding: 13px 14px; margin-block-end: 18px; font-size: 13px; color: #27365c; }
+    .logic-summary ol { margin: 6px 0 0; padding-inline-start: 20px; }
+    .logic-summary li { margin-block: 2px; }
+
+    .test-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .test-tool-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-block-end: 10px; background: var(--surface); }
+    .test-tool-card.is-active { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+    .test-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-block-end: 14px; }
+
+    .checklist { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+    .checklist li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-subtle); }
+
+    .preview-card { position: sticky; inset-block-start: 76px; overflow: hidden; }
+    .preview-head { padding: 16px 16px 12px; border-block-end: 1px solid var(--border); }
+    .preview-head-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 4px; }
+    .preview-head h2 { font-size: 15px; margin: 0; }
+    .preview-head p { margin: 0; color: var(--text-muted); font-size: 12px; }
+    .preview-tabs { display: flex; gap: 4px; background: var(--surface-muted); border-radius: 9px; padding: 3px; margin-block-start: 12px; }
+    .preview-tab { flex: 1; min-height: 36px; border: 0; background: transparent; border-radius: 7px; font-size: 12px; font-weight: 650; color: var(--text-secondary); }
+    .preview-tab[aria-selected="true"] { background: var(--surface); color: var(--brand); box-shadow: var(--shadow-sm); }
+    .preview-body { padding: 14px 16px 16px; }
+    .preview-panel[hidden] { display: none; }
+    .json-view { margin: 0; padding: 13px; background: #161d2b; color: #dbe7ff; border-radius: 10px; font-size: 11px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; max-height: 560px; overflow: auto; }
+    .preview-caption { font-size: 11px; color: var(--text-muted); margin: 10px 0 0; line-height: 1.5; }
+    .tool-preview-list { display: grid; gap: 10px; max-height: 530px; overflow-y: auto; }
+    .tool-preview-item { border: 1px solid var(--border); border-radius: 9px; padding: 10px; background: var(--surface-subtle); }
+    .tool-preview-item strong { font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
+    .tool-preview-item p { margin: 4px 0 7px; font-size: 11.5px; color: var(--text-secondary); }
+    .schema-box { background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 8px; font-size: 10.5px; line-height: 1.5; white-space: pre-wrap; font-family: ui-monospace, monospace; }
+    .preview-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-block-start: 12px; }
+    .stat-box { background: var(--brand-soft); border: 1px solid var(--brand-border); color: var(--brand); border-radius: 8px; padding: 8px; text-align: center; }
+    .stat-box strong { display: block; font-size: 17px; line-height: 1.2; }
+    .stat-box span { font-size: 11px; }
+
+    dialog { border: 0; border-radius: var(--radius-lg); padding: 0; box-shadow: var(--shadow-lg); width: min(620px, calc(100vw - 32px)); color: var(--text); }
+    dialog::backdrop { background: rgb(15 23 42 / 45%); backdrop-filter: blur(2px); }
+    .dialog-inner { padding: 24px; }
+    .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-block-end: 14px; }
+    .dialog-head h2 { font-size: 20px; margin: 0; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-block-start: 20px; flex-wrap: wrap; }
+    .success-icon { width: 44px; height: 44px; border-radius: 50%; background: var(--success-bg); color: var(--success); display: grid; place-items: center; font-size: 24px; margin-block-end: 12px; }
+
+    @media (max-width: 1360px) {
+      .layout { grid-template-columns: 210px minmax(0, 1fr); }
+      .preview-card { position: static; grid-column: 2; }
+      .builder-layout { grid-template-columns: 190px minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳转到主要内容</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <div class="logo-mark" aria-hidden="true">AQ</div>
+        <span class="brand-name">AgenticQuery</span>
+        <nav class="breadcrumb" aria-label="面包屑"><span>管理控制台</span><span aria-hidden="true">/</span><span>MCP Servers</span><span aria-hidden="true">/</span><strong aria-current="page" style="color:var(--text)">从零创建</strong></nav>
+      </div>
+      <div class="topbar-actions"><span class="env-pill">原型 · 无预置领域包 · 从零创建</span><div class="avatar" aria-hidden="true">管</div></div>
+    </div>
+  </header>
+
+  <main class="page-shell" id="main-content">
+    <div class="page-header">
+      <div>
+        <h1>从零创建 MCP 服务</h1>
+        <p>不依赖预置业务包：自己选数据源和物理表、定义字段与枚举含义、用可视化规则拼装每个查询工具，最后试跑确认后发布给 Agent。</p>
+        <ul class="principles" aria-label="设计原则">
+          <li><strong>✓</strong>不选预置业务领域包</li>
+          <li><strong>✓</strong>管理员无需手写 SQL / DSL</li>
+          <li><strong>✓</strong>工具结构可视化编排，模型只填参数</li>
+        </ul>
+      </div>
+      <div class="btn-row"><button type="button" class="btn btn-secondary" id="open-payload-dialog">查看完整配置 JSON</button></div>
+    </div>
+
+    <div class="layout">
+      <aside aria-label="创建步骤与说明">
+        <div class="card stepper-card">
+          <div class="progress-wrap">
+            <div class="progress-label"><span id="progress-text">第 1 步，共 4 步</span><span id="progress-percent">25%</span></div>
+            <progress id="step-progress" max="4" value="1">1 / 4</progress>
+          </div>
+          <nav aria-label="创建进度">
+            <ol class="step-list">
+              <li><button type="button" class="step-nav-btn" data-step-target="1" aria-current="step"><span class="step-num">1</span><span class="step-nav-text"><span class="step-nav-title">基本信息</span><span class="step-nav-sub">命名这个自定义 MCP</span></span></button></li>
+              <li><button type="button" class="step-nav-btn" data-step-target="2"><span class="step-num">2</span><span class="step-nav-text"><span class="step-nav-title">数据源与业务字段</span><span class="step-nav-sub">选表、映射字段与枚举</span></span></button></li>
+              <li><button type="button" class="step-nav-btn" data-step-target="3"><span class="step-num">3</span><span class="step-nav-text"><span class="step-nav-title">自定义查询工具</span><span class="step-nav-sub">可视化编排查询规则</span></span></button></li>
+              <li><button type="button" class="step-nav-btn" data-step-target="4"><span class="step-num">4</span><span class="step-nav-text"><span class="step-nav-title">试跑验收与发布</span><span class="step-nav-sub">看真实结果再上架</span></span></button></li>
+            </ol>
+          </nav>
+          <div class="stepper-note"><strong>原型说明</strong><br>页面里的订单示例数据只是用来展示“从零配置”填写了什么，可自由改名、删表、新建空白工具。直接点击左侧步骤可任意查看。</div>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <div class="form-alert" id="error-summary" role="alert" tabindex="-1" hidden><h2>发布前请先处理以下问题</h2><ul id="error-list"></ul></div>
+
+        <form id="mcp-form" class="card" action="/api/mcp-servers" method="post" novalidate aria-labelledby="step-heading-1">
+          <!-- STEP 1 -->
+          <section class="wizard-step" data-step="1" aria-labelledby="step-heading-1">
+            <div class="step-heading-row">
+              <div><h2 id="step-heading-1" tabindex="-1">1. 基本信息</h2><p>为这次从零创建的 MCP 起个名字。它和后面选什么业务领域无关，完全由你定义。</p></div>
+              <span class="badge badge-success">管理员手填</span>
+            </div>
+            <fieldset>
+              <legend>对外 MCP 标识</legend>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="title">MCP 显示名称<span class="required-star" aria-hidden="true">*</span></label>
+                  <input type="text" id="title" name="title" value="商城经营自定义查询" required maxlength="100" autocomplete="off">
+                  <span class="hint">例如“商城经营自定义查询”“供应链数据助手”。</span>
+                </div>
+                <div class="field">
+                  <label for="slug">URL 标识 slug<span class="required-star" aria-hidden="true">*</span></label>
+                  <input type="text" id="slug" name="slug" value="mall_custom" required pattern="[a-z0-9_\-]+" maxlength="64" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="slug-hint">
+                  <span class="hint" id="slug-hint">小写字母、数字、下划线或连字符。</span>
+                </div>
+              </div>
+              <div class="callout"><div class="callout-title">对外端点预览</div><div class="mono" id="endpoint-preview" style="color:var(--text);font-size:13px">https://agentic-query.internal/mcp/mall_custom</div></div>
+              <div class="field" style="margin-bottom:0">
+                <label for="description">整体业务说明（选填）</label>
+                <textarea id="description" name="description" placeholder="描述这组自定义工具覆盖什么业务问题；留空时根据自定义工具列表自动汇总。" aria-describedby="desc-hint"></textarea>
+                <span class="hint" id="desc-hint">不填时会自动生成一句工具集合摘要。</span>
+              </div>
+            </fieldset>
+            <details class="subtle">
+              <summary>版本与目录默认值（均已预填）</summary>
+              <div class="grid-2">
+                <div class="field" style="margin-bottom:8px"><label for="version">版本号</label><input type="text" id="version" name="version" value="1.0.0" maxlength="32"></div>
+                <div class="field" style="margin-bottom:8px"><label for="registry_name">Registry 目录名（自动生成）</label><input type="text" id="registry_name" value="com.example/mall-custom" readonly></div>
+              </div>
+              <label class="inline-check" for="public_registry"><input type="checkbox" id="public_registry" checked>在 Registry 只读目录中公开可见</label>
+            </details>
+            <div class="callout callout-info" style="margin-bottom:0"><div class="callout-title">从零创建意味着什么？</div>平台不会替你假设“订单该怎么查”或“销量是什么口径”。第 2 步定义你的字段和业务含义，第 3 步由你自定义每个工具的筛选、参数、指标和返回字段。</div>
+          </section>
+
+          <!-- STEP 2 -->
+          <section class="wizard-step" data-step="2" aria-labelledby="step-heading-2" hidden>
+            <div class="step-heading-row">
+              <div><h2 id="step-heading-2" tabindex="-1">2. 选择数据源、物理表与业务字段</h2><p>先把底层数据接进来，再告诉平台“哪些列可以给业务看、叫什么名字、枚举值代表什么”。</p></div>
+              <span class="badge badge-auto">表结构自动探测</span>
+            </div>
+
+            <fieldset>
+              <legend>1）底层数据源连接</legend>
+              <div class="grid-2" style="align-items:end">
+                <div class="field" style="margin-bottom:0">
+                  <label for="data_source">已登记数据源</label>
+                  <select id="data_source" name="data_source_id">
+                    <option value="3" selected>#3 shop-prod-mysql（MySQL · 只读账号 ro_agent）</option>
+                    <option value="4">#4 order-export-parquet（S3 Parquet）</option>
+                  </select>
+                </div>
+                <div style="padding-bottom:8px"><button type="button" class="btn btn-secondary" id="open-source-dialog">+ 新建数据源连接</button></div>
+              </div>
+              <p class="hint" style="margin-block:8px 0">密码/密钥只在数据源连接中通过环境变量引用（当前 <code>env:SHOP_DB_PASSWORD</code> 已就绪），本页不填写密码。</p>
+            </fieldset>
+
+            <fieldset>
+              <legend>2）勾选要纳入的物理表（平台自动执行 DESCRIBE）</legend>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th scope="col">纳入</th><th scope="col">物理表名</th><th scope="col">探测信息</th><th scope="col">说明</th></tr></thead>
+                  <tbody id="physical-table-list"></tbody>
+                </table>
+              </div>
+              <p class="hint" id="table-inline-note" aria-live="polite" style="margin:8px 0 0">未被工具引用的已勾选表可以取消纳入。</p>
+            </fieldset>
+
+            <div class="section-block" style="margin-bottom:0">
+              <div class="section-block-header">
+                <div><h3>3）给选中的表定义业务字段与枚举</h3><p>左侧切换表；右侧配置业务名称、返回可见性和枚举映射。这些定义可被多个自定义工具复用。</p></div>
+              </div>
+              <div class="dataset-layout">
+                <div class="dataset-list" id="dataset-tabs" role="tablist" aria-label="已选数据集"></div>
+                <div id="dataset-editor" role="tabpanel" aria-live="polite"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- STEP 3 -->
+          <section class="wizard-step" data-step="3" aria-labelledby="step-heading-3" hidden>
+            <div class="step-heading-row">
+              <div><h2 id="step-heading-3" tabindex="-1">3. 从零自定义查询工具</h2><p>自己决定要开放哪些查询能力。选择通用查询形态后，用字段、条件和参数拼出业务规则，不需要写 SQL。</p></div>
+              <span class="badge badge-brand" id="custom-tool-count-badge">3 个自定义工具</span>
+            </div>
+
+            <div class="builder-layout">
+              <div class="tool-list-panel">
+                <button type="button" class="btn btn-primary btn-sm" style="width:100%" data-action="add-tool">+ 新建空白工具</button>
+                <div class="tool-list" id="custom-tool-list"></div>
+                <p class="hint" style="margin:8px 4px 0">点选工具进行编辑；修改查询规则后需要重新试跑确认。</p>
+              </div>
+              <div id="tool-editor" aria-live="off"></div>
+            </div>
+          </section>
+
+          <!-- STEP 4 -->
+          <section class="wizard-step" data-step="4" aria-labelledby="step-heading-4" hidden>
+            <div class="step-heading-row">
+              <div><h2 id="step-heading-4" tabindex="-1">4. 试跑验收与发布</h2><p>每个要开放的工具至少用一组真实/样例参数试跑，并由你确认结果符合业务预期后再上架。</p></div>
+              <span class="badge badge-auto" id="confirmed-count-badge">已确认 3/3</span>
+            </div>
+
+            <div class="test-layout">
+              <div id="test-tool-cards"></div>
+              <div class="section-block" style="margin-bottom:0">
+                <div class="section-block-header"><div><h3 id="test-panel-title">试跑参数</h3><p>参数表单根据第 3 步的参数定义自动生成。</p></div><button type="button" class="btn btn-primary btn-sm" id="run-test-btn">运行测试查询</button></div>
+                <div class="test-inputs" id="test-inputs"></div>
+                <div id="test-result-area" aria-live="polite"></div>
+                <div class="btn-row" style="margin-block-start:14px">
+                  <button type="button" class="btn btn-primary" id="confirm-test-btn">结果符合预期，确认为验收基准</button>
+                  <span class="hint" id="test-confirm-hint">确认后平台保存这次参数与结果摘要作为回归基线。</span>
+                </div>
+              </div>
+            </div>
+
+            <details class="subtle" style="margin-top:20px">
+              <summary>端点鉴权与目录高级设置（继承平台默认）</summary>
+              <div class="field" style="margin-bottom:8px"><label for="auth-policy">Agent 访问鉴权</label><select id="auth-policy"><option value="platform_token" selected>继承平台 MCP 访问 Token（MCP_ACCESS_TOKEN）</option><option value="separate_token">配置该端点独立 Token 环境变量引用</option></select></div>
+              <p class="hint">结果字节上限、默认查询超时、最大返回行数均继承全局/数据源配置，也可在后台统一修改。</p>
+            </details>
+
+            <div class="section-block">
+              <h3>发布前检查（实时计算）</h3>
+              <ul class="checklist" id="publish-checklist"></ul>
+            </div>
+          </section>
+
+          <div class="action-bar">
+            <div class="action-left"><button type="button" class="btn btn-secondary" id="prev-step-btn" disabled>← 上一步</button><button type="button" class="btn btn-ghost" id="save-draft-btn">保存草稿</button></div>
+            <div class="action-right"><button type="button" class="btn btn-primary" id="next-step-btn">下一步：选择数据表 →</button><button type="submit" class="btn btn-primary" id="publish-btn" hidden>发布 MCP 服务</button></div>
+          </div>
+        </form>
+      </div>
+
+      <aside class="preview-card card" aria-labelledby="preview-heading">
+        <div class="preview-head">
+          <div class="preview-head-top"><h2 id="preview-heading">实时生成预览</h2><span class="badge badge-auto">自动生成</span></div>
+          <p>管理员用表单配置，系统生成结构化业务配置和 Agent 工具定义。</p>
+          <div class="preview-tabs" role="tablist" aria-label="预览类型">
+            <button type="button" class="preview-tab" role="tab" id="tab-json" aria-selected="true" aria-controls="panel-json">配置 JSON</button>
+            <button type="button" class="preview-tab" role="tab" id="tab-tools" aria-selected="false" aria-controls="panel-tools" tabindex="-1">Agent 看到的工具</button>
+          </div>
+        </div>
+        <div class="preview-body">
+          <div class="preview-panel" id="panel-json" role="tabpanel" aria-labelledby="tab-json"><pre class="json-view"><code id="json-output"></code></pre><p class="preview-caption">从零模式下，表/字段/枚举映射与自定义工具定义一起构成声明式配置。右侧只供查看核对，管理员无需手写 JSON。</p></div>
+          <div class="preview-panel" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" hidden><div class="tool-preview-list" id="tool-preview-list"></div></div>
+          <div class="preview-stats"><div class="stat-box"><strong>0 行</strong><span>手写 SQL / DSL</span></div><div class="stat-box"><strong>0 个</strong><span>预置业务领域包</span></div></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="source-dialog" aria-labelledby="source-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head"><h2 id="source-dialog-title">快速新建数据源连接</h2><button type="button" class="btn btn-ghost btn-sm" data-close-dialog="source-dialog" aria-label="关闭">✕</button></div>
+      <form id="quick-source-form" action="/api/data-sources" method="post" novalidate>
+        <div class="callout callout-warning">密码本体请放在服务进程环境变量中；这里只填写环境变量名。</div>
+        <div class="grid-2">
+          <div class="field"><label for="ds-name">连接名称</label><input type="text" id="ds-name" value="warehouse-mysql" required></div>
+          <div class="field"><label for="ds-host">主机地址</label><input type="text" id="ds-host" value="10.0.1.30" required spellcheck="false"></div>
+          <div class="field"><label for="ds-port">端口</label><input type="number" id="ds-port" value="3306" min="1" max="65535" required></div>
+          <div class="field"><label for="ds-db">数据库名</label><input type="text" id="ds-db" value="biz_db" required></div>
+          <div class="field"><label for="ds-user">只读用户名</label><input type="text" id="ds-user" value="ro_biz" required></div>
+          <div class="field"><label for="ds-env">密码环境变量名</label><input type="text" id="ds-env" value="BIZ_DB_PASSWORD" pattern="[A-Z_][A-Z0-9_]*" required></div>
+        </div>
+        <div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog="source-dialog">取消</button><button type="submit" class="btn btn-primary">测试并保存</button></div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="payload-dialog" aria-labelledby="payload-dialog-title">
+    <div class="dialog-inner">
+      <div class="dialog-head"><div><h2 id="payload-dialog-title">从零创建生成的完整配置</h2><p class="hint" style="margin:4px 0 0">供核对平台将接收并编译的业务定义，管理员无需手写</p></div><button type="button" class="btn btn-ghost btn-sm" data-close-dialog="payload-dialog" aria-label="关闭">✕</button></div>
+      <pre class="json-view" style="max-height:56vh;font-size:12px"><code id="dialog-json-output"></code></pre>
+      <div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog="payload-dialog">关闭</button><button type="button" class="btn btn-primary" id="copy-json-btn">复制 JSON</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="success-dialog" aria-labelledby="success-dialog-title">
+    <div class="dialog-inner">
+      <div class="success-icon" aria-hidden="true">✓</div>
+      <h2 id="success-dialog-title">自定义 MCP 已发布</h2>
+      <p id="success-summary" style="color:var(--text-secondary)"></p>
+      <div class="callout callout-success"><div class="callout-title">Agent 连接端点</div><div class="mono" id="success-url" style="font-size:13px;word-break:break-all"></div></div>
+      <p class="hint">本原型展示交互与结果，不连接真实后端。</p>
+      <div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog="success-dialog">继续编辑</button><button type="button" class="btn btn-primary" id="view-tools-after-publish">查看 Agent 工具列表</button></div>
+    </div>
+  </dialog>
+
+  <div id="live-region" class="visually-hidden" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      // 模拟 DESCRIBE / 外键探测得到的物理元数据（仅平台技术元数据，不含业务领域包）
+      const PHYSICAL_META = {
+        orders: {
+          label: "订单主表", rowNote: "一行一张订单", pk: "id", rowCount: "约 128 万行",
+          columns: [
+            { name: "id", type: "BIGINT", logical: "order_id", desc: "内部订单 ID", expose: true },
+            { name: "order_no", type: "VARCHAR(64)", logical: "order_no", desc: "订单号", expose: true },
+            { name: "pay_time", type: "DATETIME", logical: "paid_at", desc: "支付时间", expose: true },
+            { name: "status_code", type: "VARCHAR(16)", logical: "status", desc: "订单状态", expose: true, enums: [
+              { code: "unpaid", label: "待付款", values: ["10"] },
+              { code: "paid", label: "已付款", values: ["20", "25"] },
+              { code: "shipped", label: "已发货", values: ["30"] },
+              { code: "completed", label: "已完成", values: ["40"] }
+            ]},
+            { name: "pay_amount", type: "DECIMAL(10,2)", logical: "pay_amount", desc: "实付金额（元）", expose: true },
+            { name: "channel", type: "VARCHAR(32)", logical: "channel", desc: "下单渠道", expose: true },
+            { name: "user_id", type: "BIGINT", logical: "user_id", desc: "下单客户 ID", expose: true },
+            { name: "is_test", type: "TINYINT", logical: "is_test", desc: "测试单标记（默认仅用于内部过滤）", expose: false },
+            { name: "deleted_at", type: "DATETIME", logical: "deleted_at", desc: "删除时间（默认仅用于内部过滤）", expose: false }
+          ]
+        },
+        order_items: {
+          label: "订单明细表", rowNote: "一行一个订单商品项", pk: "id", rowCount: "约 540 万行",
+          columns: [
+            { name: "id", type: "BIGINT", logical: "item_id", desc: "明细 ID", expose: true },
+            { name: "order_id", type: "BIGINT", logical: "order_id", desc: "所属订单 ID", expose: true },
+            { name: "product_id", type: "BIGINT", logical: "product_id", desc: "商品 ID", expose: true },
+            { name: "buy_num", type: "INT", logical: "quantity", desc: "购买商品件数", expose: true },
+            { name: "item_amount", type: "DECIMAL(10,2)", logical: "item_amount", desc: "明细金额", expose: true }
+          ]
+        },
+        products: {
+          label: "商品表", rowNote: "一行一个商品", pk: "id", rowCount: "约 3.2 万行",
+          columns: [
+            { name: "id", type: "BIGINT", logical: "product_id", desc: "商品 ID", expose: true },
+            { name: "title", type: "VARCHAR(255)", logical: "product_name", desc: "商品名称", expose: true },
+            { name: "category_name", type: "VARCHAR(64)", logical: "category", desc: "商品类目", expose: true },
+            { name: "cost_price", type: "DECIMAL(10,2)", logical: "cost_price", desc: "成本价（敏感，默认不开放返回）", expose: false }
+          ]
+        },
+        refunds: { label: "退款表", rowNote: "一行一笔退款单", pk: "id", rowCount: "约 8 万行", columns: [
+          { name: "id", type: "BIGINT", logical: "refund_id", desc: "退款单 ID", expose: true },
+          { name: "order_id", type: "BIGINT", logical: "order_id", desc: "关联订单", expose: true },
+          { name: "refund_amount", type: "DECIMAL(10,2)", logical: "refund_amount", desc: "退款金额", expose: true },
+          { name: "refund_time", type: "DATETIME", logical: "refund_at", desc: "退款时间", expose: true }
+        ]},
+        users: { label: "客户表", rowNote: "一行一个客户", pk: "id", rowCount: "约 80 万行", columns: [
+          { name: "id", type: "BIGINT", logical: "customer_id", desc: "客户 ID", expose: true },
+          { name: "nickname", type: "VARCHAR(64)", logical: "nickname", desc: "客户昵称", expose: true },
+          { name: "mobile", type: "VARCHAR(32)", logical: "mobile", desc: "手机号（敏感）", expose: false }
+        ]},
+        payment_log: { label: "支付流水表", rowNote: "一行一次支付尝试", pk: "id", rowCount: "约 410 万行", columns: [
+          { name: "id", type: "BIGINT", logical: "payment_id", desc: "流水 ID", expose: true },
+          { name: "order_id", type: "BIGINT", logical: "order_id", desc: "订单 ID", expose: true },
+          { name: "amount", type: "DECIMAL(10,2)", logical: "amount", desc: "流水金额", expose: true }
+        ]}
+      };
+
+      const FK_LINKS = [
+        { left: "order_items", leftCol: "order_id", right: "orders", rightCol: "id" },
+        { left: "order_items", leftCol: "product_id", right: "products", rightCol: "id" },
+        { left: "refunds", leftCol: "order_id", right: "orders", rightCol: "id" },
+        { left: "payment_log", leftCol: "order_id", right: "orders", rightCol: "id" },
+        { left: "orders", leftCol: "user_id", right: "users", rightCol: "id" }
+      ];
+
+      function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+      function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+
+      function makeDataset(physical) {
+        const meta = PHYSICAL_META[physical];
+        const shortNames = { orders: "订单", order_items: "订单明细", products: "商品", refunds: "退款单", users: "客户", payment_log: "支付流水" };
+        return { physical, label: shortNames[physical] || physical, logical_name: physical, desc: meta.rowNote, pk: meta.pk, columns: clone(meta.columns) };
+      }
+
+      function missingConditionIndex(t) {
+        return t.conditions.findIndex(c => c.op !== "is_null" && !String(c.value || "").trim());
+      }
+
+      function toolConfigProblem(t) {
+        if (!/^[a-z][a-z0-9_]*$/.test(t.name) || !t.title.trim() || !t.desc.trim()) return "需要合法的英文工具名（小写字母开头）和完整的标题/业务描述";
+        if (!t.returns.length || t.returns.some(r => !r.name.trim())) return "至少保留一个返回字段且字段名不能为空";
+        if (missingConditionIndex(t) !== -1) return `第 ${missingConditionIndex(t) + 1} 个固定条件未填写固定值`;
+        const badParam = t.params.find(p => !/^[a-z][a-z0-9_]*$/.test(p.name) || (p.bind !== "limit" && !p.field));
+        if (badParam) return "参数名需为小写字母/数字/下划线，且非 LIMIT 参数必须绑定作用字段";
+        return "";
+      }
+
+      function makeInitialTools() {
+        return [
+          {
+            id: 1, enabled: true, name: "get_product_sales_top", title: "热销商品销量排行",
+            desc: "按支付时间统计近 N 个自然日已支付订单的商品件数 Top N，不扣退款，排除测试单与已删除单。",
+            pattern: "aggregate", base: "order_items", joins: ["orders", "products"],
+            conditions: [
+              { field: "orders.status_code", op: "in", value: "paid,shipped,completed" },
+              { field: "orders.is_test", op: "eq", value: "0" },
+              { field: "orders.deleted_at", op: "is_null", value: "" }
+            ],
+            params: [
+              { name: "days", label: "近 N 个自然日（含今天，按北京时间）", bind: "last_days", field: "orders.pay_time", defaultValue: "7", max: "90", required: false },
+              { name: "limit", label: "返回销量前 N 个商品", bind: "limit", field: "", defaultValue: "10", max: "50", required: false }
+            ],
+            aggregate: { func: "SUM", field: "order_items.buy_num", output: "paid_quantity", groupBy: ["products.id", "products.title"], sortDir: "desc" },
+            returns: [
+              { source: "products.id", name: "product_id", unit: "" },
+              { source: "products.title", name: "product_name", unit: "" },
+              { source: "metric", name: "paid_quantity", unit: "件" }
+            ],
+            tested: true
+          },
+          {
+            id: 2, enabled: true, name: "get_order_by_no", title: "按订单号查订单详情",
+            desc: "根据精确订单号查询单张订单的状态、支付金额和支付时间。",
+            pattern: "lookup", base: "orders", joins: [], conditions: [{ field: "orders.is_test", op: "eq", value: "0" }],
+            params: [{ name: "order_no", label: "订单号", bind: "eq", field: "orders.order_no", defaultValue: "", max: "", required: true }],
+            aggregate: null, returns: [
+              { source: "orders.order_no", name: "order_no", unit: "" },
+              { source: "orders.status_code", name: "status", unit: "" },
+              { source: "orders.pay_amount", name: "pay_amount", unit: "元" },
+              { source: "orders.pay_time", name: "paid_at", unit: "" }
+            ], tested: true
+          },
+          {
+            id: 3, enabled: true, name: "search_orders", title: "按状态与日期筛选订单",
+            desc: "按订单状态和自然日范围查询订单明细列表，默认返回 20 条。",
+            pattern: "filter", base: "orders", joins: [], conditions: [
+              { field: "orders.deleted_at", op: "is_null", value: "" }
+            ],
+            params: [
+              { name: "status", label: "订单状态（可多选）", bind: "in", field: "orders.status_code", defaultValue: "", max: "20", required: false },
+              { name: "date_range", label: "支付日期范围", bind: "date_range", field: "orders.pay_time", defaultValue: "", max: "31", required: false },
+              { name: "limit", label: "返回条数", bind: "limit", field: "", defaultValue: "20", max: "50", required: false }
+            ],
+            aggregate: null, returns: [
+              { source: "orders.order_no", name: "order_no", unit: "" },
+              { source: "orders.status_code", name: "status", unit: "" },
+              { source: "orders.pay_amount", name: "pay_amount", unit: "元" },
+              { source: "orders.pay_time", name: "paid_at", unit: "" }
+            ], tested: true
+          }
+        ];
+      }
+
+      const state = {
+        step: 1,
+        activeDatasetIndex: 0,
+        currentToolIndex: 0,
+        testToolIndex: 0,
+        datasets: [makeDataset("orders"), makeDataset("order_items"), makeDataset("products")],
+        tools: makeInitialTools(),
+        lastTest: null
+      };
+
+      const NEXT_LABELS = { 1: "下一步：选择数据表 →", 2: "下一步：自定义查询工具 →", 3: "下一步：试跑验收与发布 →" };
+      const PATTERN_LABELS = { filter: "条件列表查询", lookup: "精确详情查询", aggregate: "分组汇总 / Top N" };
+      const BIND_LABELS = { eq: "精确等于", in: "多值包含", last_days: "近 N 个自然日", date_range: "日期范围", limit: "返回条数上限", contains: "模糊包含" };
+      const OP_LABELS = { eq: "等于", ne: "不等于", in: "属于多个值", gte: "大于等于", lte: "小于等于", is_null: "为空" };
+
+      function getDatasetByPhysical(physical) { return state.datasets.find(d => d.physical === physical); }
+      function findColumn(ref) {
+        const [table, col] = String(ref || "").split(".");
+        const ds = getDatasetByPhysical(table);
+        return ds ? ds.columns.find(c => c.name === col) : null;
+      }
+      function columnLabel(ref) {
+        const [table, col] = String(ref || "").split(".");
+        const ds = getDatasetByPhysical(table);
+        const c = ds && ds.columns.find(x => x.name === col);
+        return ds && c ? `${ds.label} · ${c.logical}（${table}.${col}）` : ref || "请选择字段";
+      }
+      function allFieldOptions(selectedRef, includeAll = true) {
+        const opts = [];
+        state.datasets.forEach(ds => {
+          ds.columns.filter(c => includeAll || c.expose).forEach(c => {
+            const ref = `${ds.physical}.${c.name}`;
+            opts.push(`<option value="${esc(ref)}" ${ref === selectedRef ? "selected" : ""}>${esc(ds.label)} · ${esc(c.logical)}（${esc(c.name)}）</option>`);
+          });
+        });
+        return opts.join("");
+      }
+
+      function enumLabelsForRef(ref) {
+        const col = findColumn(ref);
+        if (!col || !col.enums) return null;
+        return col.enums.map(e => ({ code: e.code, label: e.label }));
+      }
+
+      function formatFixedValue(cond) {
+        if (cond.op === "is_null") return "";
+        const enums = enumLabelsForRef(cond.field);
+        const rawList = String(cond.value || "").split(",").map(s => s.trim()).filter(Boolean);
+        if (enums) {
+          return rawList.map(v => { const hit = enums.find(e => e.code === v); return hit ? `${hit.label}（${v}）` : v; }).join("、");
+        }
+        return rawList.join("、") || "（未填值）";
+      }
+
+      function buildLogicLines(tool) {
+        const ds = getDatasetByPhysical(tool.base);
+        const lines = [];
+        if (!ds) return ["请先选择主数据表。"];
+        lines.push(`数据来源：以 <strong>${esc(ds.label)}</strong>（${esc(ds.physical)}）为主表${tool.joins.length ? `，关联 ${tool.joins.map(j => { const d = getDatasetByPhysical(j); return d ? esc(d.label) : esc(j); }).join("、")}` : ""}。`);
+        const condTexts = tool.conditions.map(c => {
+          const refLabel = columnLabel(c.field).split("（")[0];
+          if (c.op === "is_null") return `${refLabel} 为空`;
+          return `${refLabel} ${OP_LABELS[c.op] || c.op}「${formatFixedValue(c) || "未填写"}」`;
+        });
+        lines.push(condTexts.length ? `平台固定执行（Agent 不可改）：${esc(condTexts.join("；且 "))}。` : "无额外固定过滤条件（请确认是否允许全表范围查询）。");
+        if (tool.params.length) {
+          lines.push(`Agent 可填参数：${tool.params.map(p => `<code>${esc(p.name)}</code>（${esc(BIND_LABELS[p.bind])}${p.required ? "，必填" : "，可选"}）`).join("、")}。`);
+        }
+        if (tool.pattern === "aggregate" && tool.aggregate) {
+          lines.push(`聚合计算：对 <strong>${esc(columnLabel(tool.aggregate.field))}</strong> 做 ${esc(tool.aggregate.func)}，按 ${tool.aggregate.groupBy.map(g => esc(columnLabel(g).split("（")[0])).join("、") || "（未选分组字段）"} 分组，按结果 ${esc(tool.aggregate.output)} ${tool.aggregate.sortDir === "asc" ? "升序" : "降序"} 排列。`);
+        } else {
+          lines.push(tool.pattern === "lookup" ? "精确查询：匹配最多一条记录并返回固定字段。" : "列表查询：返回固定字段，平台标记是否还有下一页（has_more）。");
+        }
+        return lines;
+      }
+
+      function fieldSqlType(ref) {
+        const c = findColumn(ref);
+        if (!c) return "string";
+        if (c.enums) return "string";
+        if (/INT/i.test(c.type)) return "integer";
+        if (/DECIMAL|FLOAT|DOUBLE/i.test(c.type)) return "number";
+        return "string";
+      }
+
+      function paramToSchema(p) {
+        const base = { description: p.label || BIND_LABELS[p.bind] };
+        const max = Number(p.max) || (p.bind === "date_range" ? 31 : 50);
+        if (p.bind === "last_days") return { ...base, type: "integer", minimum: 1, maximum: max, default: Number(p.defaultValue) || 7 };
+        if (p.bind === "limit") return { ...base, type: "integer", minimum: 1, maximum: max, default: Number(p.defaultValue) || 10 };
+        if (p.bind === "in") {
+          const enums = enumLabelsForRef(p.field);
+          const itemSchema = enums ? { type: "string", enum: enums.map(e => e.code) } : { type: fieldSqlType(p.field) };
+          return { ...base, type: "array", items: itemSchema, minItems: 1, maxItems: max || 20 };
+        }
+        if (p.bind === "date_range") return { ...base, type: "object", required: ["start", "end"], properties: { start: { type: "string", description: "开始日期 YYYY-MM-DD（含）" }, end: { type: "string", description: "结束日期 YYYY-MM-DD（含）" } }, description: `${p.label || "日期范围"}，最长 ${max} 天` };
+        const enums = p.bind === "eq" ? enumLabelsForRef(p.field) : null;
+        const schema = { ...base, type: fieldSqlType(p.field) };
+        if (enums) { schema.type = "string"; schema.enum = enums.map(e => e.code); }
+        if (p.bind === "contains") schema.maxLength = 200;
+        return schema;
+      }
+
+      function toolInputSchema(tool) {
+        const properties = {};
+        tool.params.filter(p => p.name).forEach(p => { properties[p.name] = paramToSchema(p); });
+        return { type: "object", additionalProperties: false, required: tool.params.filter(p => p.required && p.name).map(p => p.name), properties };
+      }
+
+      function buildConfigJson() {
+        const dsJson = state.datasets.map(ds => ({
+          physical_table: ds.physical,
+          logical_name: ds.logical_name,
+          business_label: ds.label,
+          grain: ds.desc,
+          primary_key: ds.pk,
+          fields: ds.columns.map(c => ({ column: c.name, name: c.logical, description: c.desc, returnable: c.expose, ...(c.enums ? { enums: c.enums.map(e => ({ value: e.code, label: e.label, physical_values: e.values })) } : {}) }))
+        }));
+        const toolsJson = state.tools.filter(t => t.enabled).map(t => ({
+          name: t.name,
+          title: t.title,
+          description: t.desc,
+          query_kind: t.pattern,
+          base_table: t.base,
+          joins: t.joins,
+          fixed_conditions: t.conditions.map(c => ({ field: c.field, op: c.op, ...(c.op !== "is_null" ? { value: c.value } : {}) })),
+          parameters: t.params.map(p => ({ name: p.name, bind: p.bind, ...(p.field ? { field: p.field } : {}), default: p.defaultValue, max: Number(p.max) || undefined, required: p.required })),
+          ...(t.pattern === "aggregate" && t.aggregate ? { aggregation: { function: t.aggregate.func, field: t.aggregate.field, group_by: t.aggregate.groupBy, order: t.aggregate.sortDir } } : {}),
+          returns: t.returns.map(r => ({ name: r.name, source: r.source, ...(r.unit ? { unit: r.unit } : {}) }))
+        }));
+        const payload = {
+          title: document.getElementById("title").value.trim(),
+          slug: document.getElementById("slug").value.trim(),
+          data_source_id: Number(document.getElementById("data_source").value),
+          datasets: dsJson,
+          tools: toolsJson
+        };
+        const desc = document.getElementById("description").value.trim();
+        if (desc) payload.description = desc;
+        return payload;
+      }
+
+      function updateGlobalPreviews() {
+        const text = JSON.stringify(buildConfigJson(), null, 2);
+        document.getElementById("json-output").textContent = text;
+        document.getElementById("dialog-json-output").textContent = text;
+
+        const slug = document.getElementById("slug").value.trim() || "<slug>";
+        document.getElementById("endpoint-preview").textContent = `https://agentic-query.internal/mcp/${slug}`;
+        document.getElementById("registry_name").value = `com.example/${slug.replace(/_/g, "-")}`;
+
+        const enabledTools = state.tools.filter(t => t.enabled);
+        const confirmed = enabledTools.filter(t => t.tested).length;
+        document.getElementById("confirmed-count-badge").textContent = `已确认 ${confirmed}/${enabledTools.length}`;
+        document.getElementById("custom-tool-count-badge").textContent = `${state.tools.length} 个自定义工具`;
+
+        const list = document.getElementById("tool-preview-list");
+        list.textContent = "";
+        enabledTools.forEach(t => {
+          const item = document.createElement("div");
+          item.className = "tool-preview-item";
+          const strong = document.createElement("strong");
+          strong.textContent = t.name || "(未命名工具)";
+          const p = document.createElement("p");
+          p.textContent = t.desc || "(待填写工具业务口径说明)";
+          const box = document.createElement("div");
+          box.className = "schema-box";
+          box.textContent = "inputSchema:\n" + JSON.stringify(toolInputSchema(t), null, 2);
+          item.append(strong, p, box);
+          list.appendChild(item);
+        });
+        if (!enabledTools.length) list.innerHTML = '<p class="hint">尚未启用任何自定义工具。</p>';
+
+        renderChecklist();
+      }
+
+      // ---------- STEP 2 渲染 ----------
+      function renderPhysicalTables() {
+        const selected = new Set(state.datasets.map(d => d.physical));
+        document.getElementById("physical-table-list").innerHTML = Object.entries(PHYSICAL_META).map(([name, meta]) => `
+          <tr>
+            <td><input type="checkbox" class="table-check" value="${esc(name)}" ${selected.has(name) ? "checked" : ""} aria-label="纳入物理表 ${esc(name)}"></td>
+            <td class="mono" style="font-weight:600">${esc(name)}</td>
+            <td>${esc(meta.rowCount)} · ${meta.columns.length} 列 · 主键 <code>${esc(meta.pk)}</code></td>
+            <td class="hint">${esc(meta.label)}</td>
+          </tr>
+        `).join("");
+      }
+
+      function renderDatasetEditor() {
+        const tabs = document.getElementById("dataset-tabs");
+        const editor = document.getElementById("dataset-editor");
+        if (state.activeDatasetIndex >= state.datasets.length) state.activeDatasetIndex = Math.max(0, state.datasets.length - 1);
+        tabs.innerHTML = state.datasets.map((d, i) => `<button type="button" class="dataset-tab" role="tab" aria-selected="${i === state.activeDatasetIndex}" data-action="select-dataset" data-index="${i}"><strong>${esc(d.label)}</strong><span>${esc(d.physical)}</span></button>`).join("");
+        const ds = state.datasets[state.activeDatasetIndex];
+        if (!ds) { editor.innerHTML = '<p class="hint">请先勾选至少一张物理表。</p>'; return; }
+
+        editor.innerHTML = `
+          <div class="callout callout-info" style="padding:10px 12px"><strong>当前编辑：</strong><code>${esc(ds.physical)}</code>（表结构来自平台 DESCRIBE 探测；下方逻辑名和业务说明由管理员定义）。</div>
+          <div class="grid-2">
+            <div class="field"><label for="ds-label-input">业务显示名</label><input class="table-input" type="text" id="ds-label-input" data-ds-prop="label" value="${esc(ds.label)}"></div>
+            <div class="field"><label for="ds-logical-input">内部逻辑名 logical_name</label><input class="table-input mono" type="text" id="ds-logical-input" data-ds-prop="logical_name" value="${esc(ds.logical_name)}"></div>
+          </div>
+          <div class="field"><label for="ds-desc-input">数据粒度说明（一行代表什么）</label><input class="table-input" type="text" id="ds-desc-input" data-ds-prop="desc" value="${esc(ds.desc)}"></div>
+          <div class="table-wrap" style="margin-block-start:12px">
+            <table>
+              <thead><tr><th scope="col">可返回</th><th scope="col">物理列 / 类型</th><th scope="col">逻辑字段名</th><th scope="col">业务说明</th></tr></thead>
+              <tbody>
+                ${ds.columns.map((c, ci) => `
+                  <tr>
+                    <td><input type="checkbox" data-col-index="${ci}" data-col-prop="expose" ${c.expose ? "checked" : ""} aria-label="允许字段 ${esc(c.name)} 出现在工具返回候选中"></td>
+                    <td><span class="mono" style="font-weight:600">${esc(c.name)}</span><br><span class="hint">${esc(c.type)}${ds.pk === c.name ? " · PK" : ""}${c.enums ? " · 枚举列" : ""}</span></td>
+                    <td><label class="visually-hidden" for="col-logical-${ci}">逻辑字段名</label><input class="table-input mono" type="text" id="col-logical-${ci}" data-col-index="${ci}" data-col-prop="logical" value="${esc(c.logical)}"></td>
+                    <td><label class="visually-hidden" for="col-desc-${ci}">字段业务说明</label><input class="table-input" type="text" id="col-desc-${ci}" data-col-index="${ci}" data-col-prop="desc" value="${esc(c.desc)}"></td>
+                  </tr>
+                  ${c.enums ? `
+                  <tr style="background:#fafbff">
+                    <td></td>
+                    <td colspan="3">
+                      <details open style="font-size:12px">
+                        <summary style="cursor:pointer;font-weight:600;padding-block:4px">枚举映射（逻辑值 ↔ 业务标签 ↔ 物理编码）</summary>
+                        <div class="grid-3" style="margin-top:8px">
+                          ${c.enums.map((e, ei) => `
+                            <div style="border:1px solid var(--border);background:#fff;border-radius:8px;padding:8px">
+                              <div class="mono" style="font-weight:600;margin-bottom:4px">逻辑值 <label class="visually-hidden" for="enum-code-${ci}-${ei}">逻辑值编码</label><input class="table-input mono" style="min-height:32px!important;margin-top:3px" id="enum-code-${ci}-${ei}" data-enum-col="${ci}" data-enum-idx="${ei}" data-enum-prop="code" value="${esc(e.code)}"></div>
+                              <label class="hint" for="enum-label-${ci}-${ei}">中文标签</label>
+                              <input class="table-input" id="enum-label-${ci}-${ei}" data-enum-col="${ci}" data-enum-idx="${ei}" data-enum-prop="label" value="${esc(e.label)}">
+                              <label class="hint" for="enum-values-${ci}-${ei}">物理值（逗号分隔）</label>
+                              <input class="table-input mono" id="enum-values-${ci}-${ei}" data-enum-col="${ci}" data-enum-idx="${ei}" data-enum-prop="values" value="${esc(e.values.join(","))}">
+                            </div>
+                          `).join("")}
+                        </div>
+                      </details>
+                    </td>
+                  </tr>` : ""}
+                `).join("")}
+              </div>
+            </div>
+        `;
+      }
+
+      document.getElementById("physical-table-list").addEventListener("change", event => {
+        const cb = event.target.closest(".table-check");
+        if (!cb) return;
+        const name = cb.value;
+        if (cb.checked) {
+          if (!getDatasetByPhysical(name)) state.datasets.push(makeDataset(name));
+          state.activeDatasetIndex = state.datasets.findIndex(d => d.physical === name);
+        } else {
+          const inUse = state.tools.some(t => t.base === name || t.joins.includes(name));
+          if (inUse) {
+            cb.checked = true;
+            document.getElementById("table-inline-note").textContent = `提示：物理表 ${name} 正在被自定义工具引用，请先在第 3 步调整或删除相关工具后再取消勾选。`;
+            document.getElementById("live-region").textContent = document.getElementById("table-inline-note").textContent;
+            return;
+          }
+          state.datasets = state.datasets.filter(d => d.physical !== name);
+        }
+        renderDatasetEditor();
+        renderToolList();
+        renderToolEditor();
+        renderTestPanel();
+        updateGlobalPreviews();
+      });
+
+      document.getElementById("dataset-tabs").addEventListener("click", event => {
+        const btn = event.target.closest("[data-action='select-dataset']");
+        if (!btn) return;
+        state.activeDatasetIndex = Number(btn.dataset.index);
+        renderDatasetEditor();
+      });
+
+      document.getElementById("dataset-editor").addEventListener("input", event => {
+        const el = event.target;
+        const ds = state.datasets[state.activeDatasetIndex];
+        if (!ds) return;
+        if (el.dataset.dsProp) ds[el.dataset.dsProp] = el.value;
+        if (el.dataset.colProp) {
+          const c = ds.columns[Number(el.dataset.colIndex)];
+          if (c) c[el.dataset.colProp] = el.value;
+        }
+        if (el.dataset.enumProp) {
+          const c = ds.columns[Number(el.dataset.enumCol)];
+          const e = c && c.enums[Number(el.dataset.enumIdx)];
+          if (e) {
+            if (el.dataset.enumProp === "values") e.values = el.value.split(",").map(s => s.trim()).filter(Boolean);
+            else e[el.dataset.enumProp] = el.value;
+          }
+        }
+      });
+      document.getElementById("dataset-editor").addEventListener("change", event => {
+        if (event.target.dataset.colProp === "expose") renderDatasetEditor();
+        renderToolEditor();
+        renderTestPanel();
+        updateGlobalPreviews();
+      });
+
+      // ---------- STEP 3 工具构建器 ----------
+      function renderToolList() {
+        const list = document.getElementById("custom-tool-list");
+        list.innerHTML = state.tools.map((t, i) => `
+          <button type="button" class="tool-item-btn" aria-current="${i === state.currentToolIndex}" data-action="select-tool" data-index="${i}">
+            <strong>${esc(t.title || t.name || "未命名工具")}</strong>
+            <span>${esc(t.name || "unnamed")}</span><br>
+            <span class="badge ${t.tested ? "badge-success" : "badge-warning"}" style="margin-top:4px">${t.tested ? "已试跑确认" : "待试跑"}</span>
+          </button>
+        `).join("");
+        document.getElementById("custom-tool-count-badge").textContent = `${state.tools.length} 个自定义工具`;
+      }
+
+      function renderToolEditor() {
+        const box = document.getElementById("tool-editor");
+        const t = state.tools[state.currentToolIndex];
+        if (!t) { box.innerHTML = '<div class="callout">还没有自定义工具。点击左侧「+ 新建空白工具」从零创建一个。</div>'; return; }
+        const ds = getDatasetByPhysical(t.base) || state.datasets[0];
+        if (ds && t.base !== ds.physical) t.base = ds.physical;
+        const otherDatasets = state.datasets.filter(d => d.physical !== t.base);
+
+        const showAggregate = t.pattern === "aggregate";
+        box.innerHTML = `
+          <div class="tool-meta-grid">
+            <div class="field"><label for="tool-name">工具名（Agent 调用名）<span class="required-star">*</span></label><input type="text" id="tool-name" class="mono" data-tprop="name" value="${esc(t.name)}"><span class="hint">如 get_product_sales_top</span></div>
+            <div class="field"><label for="tool-title">工具显示标题<span class="required-star">*</span></label><input type="text" id="tool-title" data-tprop="title" value="${esc(t.title)}"></div>
+            <div class="field"><label for="tool-pattern">通用查询形态</label><select id="tool-pattern" data-tprop="pattern">
+              <option value="filter" ${t.pattern === "filter" ? "selected" : ""}>条件列表查询</option>
+              <option value="lookup" ${t.pattern === "lookup" ? "selected" : ""}>精确详情查询</option>
+              <option value="aggregate" ${t.pattern === "aggregate" ? "selected" : ""}>分组汇总 / Top N</option>
+            </select></div>
+          </div>
+          <div class="pattern-note">“查询形态”只是纯技术结构（列表 / 单条 / 聚合），不包含任何预置业务口径。业务含义完全由下面的条件、参数和指标决定。</div>
+          <div class="field"><label for="tool-desc">工具业务描述与口径说明<span class="required-star">*</span></label><textarea id="tool-desc" data-tprop="desc" style="min-height:72px">${esc(t.desc)}</textarea><span class="hint">模型据此决定何时调用本工具；写清统计口径和不适用范围。</span></div>
+
+          <div class="logic-summary" id="logic-summary-box"><strong>系统理解的查询逻辑（自动生成，请核对）</strong><ol id="logic-lines">${buildLogicLines(t).map(l => `<li>${l}</li>`).join("")}</ol></div>
+
+          <div class="section-block">
+            <div class="section-block-header"><div><h3>1）数据来源与固定关联</h3><p>选主表；若需跨表，勾选通过数据库外键关联的其他已选表。</p></div></div>
+            <div class="field" style="max-width:360px"><label for="tool-base">主数据表</label><select id="tool-base" data-tprop="base">${state.datasets.map(d => `<option value="${esc(d.physical)}" ${d.physical === t.base ? "selected" : ""}>${esc(d.label)}（${esc(d.physical)}）</option>`).join("")}</select></div>
+            <div class="field-label" style="margin-bottom:6px">关联其他数据表（仅限已纳入第 2 步的表）</div>
+            ${otherDatasets.length ? `<div class="pill-group">${otherDatasets.map(d => {
+              const link = getJoinInfo(t.base, d.physical);
+              const checked = t.joins.includes(d.physical);
+              return `<label class="pill-check" style="${!link ? "opacity:0.55" : ""}"><input type="checkbox" data-join-table="${esc(d.physical)}" ${checked ? "checked" : ""} ${!link ? "disabled" : ""}><span>${esc(d.label)}${link ? `（${esc(link.text)}）` : "（无外键关系）"}</span></label>`;
+            }).join("")}</div>` : '<p class="hint">当前只有一张主表；可在第 2 步纳入更多物理表。</p>'}
+          </div>
+
+          <div class="section-block">
+            <div class="section-block-header"><div><h3>2）固定业务条件（后端强制追加，Agent 不能修改或绕过）</h3><p>例如排除测试单、固定某业务状态范围。值支持逗号分隔多个；枚举列可填第 2 步定义的逻辑值（如 paid）。</p></div><button type="button" class="btn btn-secondary btn-sm" data-action="add-condition">+ 添加固定条件</button></div>
+            ${t.conditions.length ? `<div class="table-wrap"><table><thead><tr><th>作用字段</th><th>条件</th><th>固定值</th><th>删除</th></tr></thead><tbody>${t.conditions.map((c, i) => `
+              <tr>
+                <td><label class="visually-hidden" for="cond-field-${i}">固定条件 ${i + 1} 字段</label><select class="table-input" id="cond-field-${i}" data-cond-idx="${i}" data-cond-prop="field">${allFieldOptions(c.field)}</select></td>
+                <td><label class="visually-hidden" for="cond-op-${i}">固定条件 ${i + 1} 操作符</label><select class="table-input" id="cond-op-${i}" style="max-width:120px" data-cond-idx="${i}" data-cond-prop="op">${Object.entries(OP_LABELS).map(([k, v]) => `<option value="${k}" ${c.op === k ? "selected" : ""}>${v}</option>`).join("")}</select></td>
+                <td><label class="visually-hidden" for="cond-val-${i}">固定条件 ${i + 1} 值</label><input class="table-input mono" id="cond-val-${i}" type="text" data-cond-idx="${i}" data-cond-prop="value" value="${esc(c.value)}" ${c.op === "is_null" ? "disabled" : ""} placeholder="如 paid,shipped 或 0"></td>
+                <td><button type="button" class="btn btn-danger-ghost btn-sm" data-action="remove-condition" data-index="${i}">删除</button></td>
+              </tr>`).join("")}</tbody></table></div>` : '<p class="hint">暂无固定条件。</p>'}
+          </div>
+
+          <div class="section-block">
+            <div class="section-block-header"><div><h3>3）开放给 Agent 的参数（模型只填这些参数）</h3><p>把业务词汇转成具体过滤规则。比如“近 N 天”参数绑定到一个时间字段后，模型只传整数天数，由平台算日期边界。</p></div><button type="button" class="btn btn-secondary btn-sm" data-action="add-param">+ 添加参数</button></div>
+            ${t.params.length ? `<div class="table-wrap"><table style="min-width:820px"><thead><tr><th>参数名</th><th>参数说明</th><th>绑定方式</th><th>作用字段</th><th>默认值</th><th>最大值/跨度</th><th>必填</th><th></th></tr></thead><tbody>${t.params.map((p, i) => `
+              <tr>
+                <td><label class="visually-hidden" for="param-name-${i}">参数 ${i + 1} 名称</label><input class="table-input mono" style="width:110px" id="param-name-${i}" data-param-idx="${i}" data-param-prop="name" value="${esc(p.name)}"></td>
+                <td><label class="visually-hidden" for="param-label-${i}">参数 ${i + 1} 说明</label><input class="table-input" style="width:150px" id="param-label-${i}" data-param-idx="${i}" data-param-prop="label" value="${esc(p.label)}"></td>
+                <td><label class="visually-hidden" for="param-bind-${i}">参数 ${i + 1} 绑定方式</label><select class="table-input" style="width:130px" id="param-bind-${i}" data-param-idx="${i}" data-param-prop="bind">${Object.entries(BIND_LABELS).map(([k, v]) => `<option value="${k}" ${p.bind === k ? "selected" : ""}>${v}</option>`).join("")}</select></td>
+                <td><label class="visually-hidden" for="param-field-${i}">参数 ${i + 1} 字段</label><select class="table-input" id="param-field-${i}" data-param-idx="${i}" data-param-prop="field" ${p.bind === "limit" ? "disabled" : ""}>${p.bind === "limit" ? '<option value="">系统 LIMIT</option>' : allFieldOptions(p.field)}</select></td>
+                <td><label class="visually-hidden" for="param-default-${i}">参数 ${i + 1} 默认值</label><input class="table-input mono" style="width:70px" id="param-default-${i}" data-param-idx="${i}" data-param-prop="defaultValue" value="${esc(p.defaultValue)}" placeholder="可空"></td>
+                <td><label class="visually-hidden" for="param-max-${i}">参数 ${i + 1} 上限</label><input class="table-input mono" style="width:70px" id="param-max-${i}" data-param-idx="${i}" data-param-prop="max" value="${esc(p.max)}" placeholder="如90"></td>
+                <td><input type="checkbox" data-param-idx="${i}" data-param-prop="required" ${p.required ? "checked" : ""} aria-label="参数 ${esc(p.name)} 是否必填"></td>
+                <td><button type="button" class="btn btn-danger-ghost btn-sm" data-action="remove-param" data-index="${i}">删</button></td>
+              </tr>`).join("")}</tbody></table></div>` : '<p class="hint">未定义参数时，模型将只能调用无参数固定查询。</p>'}
+          </div>
+
+          ${showAggregate ? `
+          <div class="section-block" id="aggregate-block">
+            <div class="section-block-header"><div><h3>4）聚合指标、分组与排名</h3><p>聚合规则由你在此显式指定；同分时可在返回后按主键稳定排序（高级编译器自动追加稳定键）。</p></div></div>
+            <div class="grid-3">
+              <div class="field"><label for="agg-func">聚合方式</label><select id="agg-func" data-agg="func"><option value="SUM" ${t.aggregate.func === "SUM" ? "selected" : ""}>求和 SUM</option><option value="COUNT" ${t.aggregate.func === "COUNT" ? "selected" : ""}>计数 COUNT</option><option value="COUNT_DISTINCT" ${t.aggregate.func === "COUNT_DISTINCT" ? "selected" : ""}>去重计数 COUNT DISTINCT</option><option value="AVG" ${t.aggregate.func === "AVG" ? "selected" : ""}>平均值 AVG</option></select></div>
+              <div class="field"><label for="agg-field">聚合字段</label><select id="agg-field" data-agg="field">${allFieldOptions(t.aggregate.field)}</select></div>
+              <div class="field"><label for="agg-output">指标结果名</label><input type="text" class="mono" id="agg-output" data-agg="output" value="${esc(t.aggregate.output)}"></div>
+            </div>
+            <div class="field"><label>分组维度字段（勾选）</label><div class="pill-group">${getActiveJoinFields(t).map(ref => `<label class="pill-check"><input type="checkbox" data-group-field="${esc(ref)}" ${t.aggregate.groupBy.includes(ref) ? "checked" : ""}><span>${esc(columnLabel(ref).split("（")[0])}</span></label>`).join("")}</div></div>
+            <div class="field" style="max-width:240px"><label for="agg-sort">按指标排序方向</label><select id="agg-sort" data-agg="sortDir"><option value="desc" ${t.aggregate.sortDir === "desc" ? "selected" : ""}>降序（Top N 常用）</option><option value="asc" ${t.aggregate.sortDir === "asc" ? "selected" : ""}>升序</option></select></div>
+          </div>` : ""}
+
+          <div class="section-block" style="margin-bottom:0">
+            <div class="section-block-header"><div><h3>${showAggregate ? "5" : "4"}）返回字段契约</h3><p>只勾选允许返回给 Agent 的列（第 2 步标记为“可返回”的字段），并起清晰的业务键名。</p></div></div>
+            <div id="returns-editor">${renderReturnsHtml(t)}</div>
+            <div class="btn-row" style="margin-top:12px">
+              <button type="button" class="btn btn-danger-ghost btn-sm" data-action="remove-tool">删除当前工具</button>
+              ${!t.tested ? '<span class="badge badge-warning">规则有修改，请到第 4 步重新试跑确认</span>' : '<span class="badge badge-success">当前规则已试跑确认</span>'}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderReturnsHtml(t) {
+        const showAggregate = t.pattern === "aggregate";
+        const candidates = getReturnCandidates(t);
+        return `<div class="table-wrap"><table><thead><tr><th scope="col">${showAggregate ? "包含" : "返回"}</th><th scope="col">来源列 / 指标</th><th scope="col">返回给 Agent 的字段名</th><th scope="col">单位（选填）</th></tr></thead><tbody>${candidates.map((c, i) => {
+          const selected = t.returns.find(r => r.source === c.source);
+          return `
+          <tr class="return-row" data-source="${esc(c.source)}">
+            <td><input type="checkbox" class="return-include" ${selected ? "checked" : ""} aria-label="返回 ${esc(c.name)}"></td>
+            <td class="mono" style="font-size:12px">${c.source === "metric" ? esc(c.name + "（聚合指标）") : esc(columnLabel(c.source))}</td>
+            <td><label class="visually-hidden" for="return-name-${i}">返回字段名</label><input class="table-input mono return-name" id="return-name-${i}" value="${esc(selected ? selected.name : c.name)}"></td>
+            <td><label class="visually-hidden" for="return-unit-${i}">单位</label><input class="table-input return-unit" id="return-unit-${i}" style="max-width:90px" value="${esc(selected ? selected.unit : c.unit || "")}" placeholder="元/件"></td>
+          </tr>`;
+        }).join("")}</tbody></table></div>
+        ${!showAggregate ? `<div style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" data-action="sync-return-candidates">默认勾选全部可返回字段</button></div>` : ""}`;
+      }
+
+      function getReturnCandidates(t) {
+        if (t.pattern === "aggregate" && t.aggregate) {
+          const groupCands = t.aggregate.groupBy.map(ref => {
+            const [tbl, col] = ref.split(".");
+            const ds = getDatasetByPhysical(tbl);
+            const c = ds && ds.columns.find(x => x.name === col);
+            return { source: ref, name: c ? c.logical : col, unit: "" };
+          });
+          return [...groupCands, { source: "metric", name: t.aggregate.output, unit: "" }];
+        }
+        const list = [];
+        getActiveJoinFields(t).forEach(ref => {
+          const [tbl, col] = ref.split(".");
+          const ds = getDatasetByPhysical(tbl);
+          const c = ds && ds.columns.find(x => x.name === col);
+          if (c && c.expose) list.push({ source: ref, name: c.logical, unit: /amount|price/i.test(c.name) ? "元" : "" });
+        });
+        return list;
+      }
+
+      function syncReturnsFromDom() {
+        const t = state.tools[state.currentToolIndex];
+        if (!t) return;
+        t.returns = Array.from(document.querySelectorAll("#returns-editor .return-row"))
+          .filter(tr => tr.querySelector(".return-include").checked)
+          .map(tr => ({
+            source: tr.dataset.source,
+            name: tr.querySelector(".return-name").value,
+            unit: tr.querySelector(".return-unit").value
+          }));
+      }
+
+      function getActiveJoinFields(t) {
+        const tables = [t.base, ...t.joins];
+        const refs = [];
+        tables.forEach(tbl => {
+          const ds = getDatasetByPhysical(tbl);
+          if (ds) ds.columns.forEach(c => refs.push(`${tbl}.${c.name}`));
+        });
+        return refs;
+      }
+
+      function getJoinInfo(base, other) {
+        for (const link of FK_LINKS) {
+          if (link.left === base && link.right === other) return { text: `${base}.${link.leftCol} = ${other}.${link.rightCol}` };
+          if (link.right === base && link.left === other) return { text: `${base}.${link.rightCol} = ${other}.${link.leftCol}` };
+        }
+        return null;
+      }
+
+      function markCurrentToolDirty() {
+        const t = state.tools[state.currentToolIndex];
+        if (t) t.tested = false;
+      }
+
+      document.getElementById("custom-tool-list").addEventListener("click", event => {
+        const btn = event.target.closest("[data-action='select-tool']");
+        if (!btn) return;
+        state.currentToolIndex = Number(btn.dataset.index);
+        renderToolList();
+        renderToolEditor();
+      });
+
+      document.getElementById("tool-editor").addEventListener("click", event => {
+        const btn = event.target.closest("[data-action]");
+        if (!btn) return;
+        const action = btn.dataset.action;
+        let t = state.tools[state.currentToolIndex];
+        if (action === "add-tool") { createBlankTool(); return; }
+        if (!t) return;
+        if (action === "add-condition") {
+          t.conditions.push({ field: `${t.base}.${(getDatasetByPhysical(t.base)?.columns[0] || {}).name || "id"}`, op: "eq", value: "" });
+          markCurrentToolDirty(); renderToolEditor();
+        } else if (action === "remove-condition") {
+          t.conditions.splice(Number(btn.dataset.index), 1);
+          markCurrentToolDirty(); renderToolEditor();
+        } else if (action === "add-param") {
+          t.params.push({ name: `param_${t.params.length + 1}`, label: "自定义筛选参数", bind: "eq", field: `${t.base}.${(getDatasetByPhysical(t.base)?.columns[0] || {}).name || "id"}`, defaultValue: "", max: "50", required: false });
+          markCurrentToolDirty(); renderToolEditor();
+        } else if (action === "remove-param") {
+          t.params.splice(Number(btn.dataset.index), 1);
+          markCurrentToolDirty(); renderToolEditor();
+        } else if (action === "remove-tool") {
+          state.tools.splice(state.currentToolIndex, 1);
+          state.currentToolIndex = Math.max(0, state.currentToolIndex - 1);
+          state.testToolIndex = Math.min(state.testToolIndex, Math.max(0, state.tools.length - 1));
+          renderToolList(); renderToolEditor(); renderTestPanel(); updateGlobalPreviews();
+        } else if (action === "sync-return-candidates") {
+          const nextReturns = [];
+          getActiveJoinFields(t).forEach(ref => {
+            const [tbl, col] = ref.split(".");
+            const ds = getDatasetByPhysical(tbl);
+            const c = ds && ds.columns.find(x => x.name === col);
+            if (!c || !c.expose) return;
+            const existing = t.returns.find(r => r.source === ref);
+            nextReturns.push(existing || { source: ref, name: c.logical, unit: /amount|price/i.test(c.name) ? "元" : "" });
+          });
+          t.returns = nextReturns;
+          markCurrentToolDirty(); renderToolEditor();
+        }
+        renderToolList();
+        updateGlobalPreviews();
+      });
+
+      document.getElementById("tool-editor").addEventListener("input", event => {
+        const el = event.target;
+        const t = state.tools[state.currentToolIndex];
+        if (!t) return;
+        let structural = false;
+        if (el.dataset.tprop) {
+          const prop = el.dataset.tprop;
+          t[prop] = el.value;
+          if (prop === "pattern") {
+            structural = true;
+            normalizeToolForPattern(t);
+          } else if (prop === "base") {
+            structural = true;
+            t.joins = t.joins.filter(j => j !== t.base && getJoinInfo(t.base, j));
+            pruneToolReferences(t);
+            normalizeToolForPattern(t);
+          }
+        }
+        if (el.dataset.condProp) {
+          const c = t.conditions[Number(el.dataset.condIdx)];
+          if (c) {
+            c[el.dataset.condProp] = el.value;
+            if (el.dataset.condProp === "op" && el.value === "is_null") c.value = "";
+          }
+          if (el.dataset.condProp === "op" || el.dataset.condProp === "field") structural = true;
+        }
+        if (el.dataset.paramProp) {
+          const p = t.params[Number(el.dataset.paramIdx)];
+          if (p) p[el.dataset.paramProp] = el.type === "checkbox" ? el.checked : el.value;
+          if (el.dataset.paramProp === "bind") {
+            structural = true;
+            if (el.value === "last_days") p.field = p.field || `${t.base}.${(getDatasetByPhysical(t.base)?.columns.find(c => /TIME|DATE/i.test(c.type)) || {}).name || "id"}`;
+          }
+          if (el.dataset.paramProp === "field" && p.bind !== "limit") { structural = false; }
+        }
+        if (el.dataset.agg) {
+          t.aggregate[el.dataset.agg] = el.value;
+          if (el.dataset.agg === "output" || el.dataset.agg === "field" || el.dataset.agg === "func") structural = false;
+        }
+        if (el.closest("#returns-editor")) {
+          syncReturnsFromDom();
+          markCurrentToolDirty();
+          updateGlobalPreviews();
+          return;
+        }
+
+        markCurrentToolDirty();
+        if (structural) {
+          if (el.dataset.agg !== "field") renderToolEditor();
+          renderToolList();
+        } else {
+          const lines = document.getElementById("logic-lines");
+          if (lines) lines.innerHTML = buildLogicLines(t).map(l => `<li>${l}</li>`).join("");
+          if (el.dataset.tprop === "name" || el.dataset.tprop === "title") renderToolList();
+          const badgeRow = document.querySelector("#tool-editor .btn-danger-ghost[data-action='remove-tool']")?.parentElement;
+          if (badgeRow) {
+            badgeRow.querySelectorAll(".badge").forEach(b => b.remove());
+            const b = document.createElement("span");
+            b.className = "badge badge-warning";
+            b.textContent = "规则有修改，请到第 4 步重新试跑确认";
+            badgeRow.appendChild(b);
+          }
+        }
+        updateGlobalPreviews();
+      });
+
+      document.getElementById("tool-editor").addEventListener("change", event => {
+        const el = event.target;
+        const t = state.tools[state.currentToolIndex];
+        if (!t) return;
+        if (el.dataset.joinTable) {
+          const table = el.dataset.joinTable;
+          t.joins = el.checked ? Array.from(new Set([...t.joins, table])) : t.joins.filter(x => x !== table);
+          pruneToolReferences(t);
+          markCurrentToolDirty(); renderToolEditor();
+        } else if (el.dataset.groupField) {
+          const f = el.dataset.groupField;
+          t.aggregate.groupBy = el.checked ? Array.from(new Set([...t.aggregate.groupBy, f])) : t.aggregate.groupBy.filter(x => x !== f);
+          const groupReturns = t.aggregate.groupBy.map(ref => {
+            const existing = t.returns.find(r => r.source === ref);
+            const [tbl, col] = ref.split(".");
+            const ds = getDatasetByPhysical(tbl);
+            const c = ds && ds.columns.find(x => x.name === col);
+            return existing || { source: ref, name: c ? c.logical : col, unit: "" };
+          });
+          const metricReturn = t.returns.find(r => r.source === "metric") || { source: "metric", name: t.aggregate.output, unit: "" };
+          t.returns = [...groupReturns, metricReturn];
+          markCurrentToolDirty(); renderToolEditor();
+        } else if (el.classList.contains("return-include")) {
+          syncReturnsFromDom();
+          markCurrentToolDirty();
+        } else if (el.dataset.paramProp && el.type === "checkbox") {
+          const p = t.params[Number(el.dataset.paramIdx)];
+          if (p) { p[el.dataset.paramProp] = el.checked; markCurrentToolDirty(); renderToolList(); }
+        }
+        updateGlobalPreviews();
+      });
+
+      function pruneToolReferences(t) {
+        const activeTables = [t.base, ...t.joins];
+        const defaultRef = `${t.base}.${(getDatasetByPhysical(t.base)?.columns[0] || {}).name || "id"}`;
+        t.conditions = t.conditions.filter(c => activeTables.includes(c.field.split(".")[0]) && findColumn(c.field));
+        t.params = t.params.map(p => {
+          if (p.bind === "limit") return { ...p, field: "" };
+          const table = p.field ? p.field.split(".")[0] : "";
+          return activeTables.includes(table) && findColumn(p.field) ? p : { ...p, field: defaultRef };
+        });
+        if (t.aggregate) {
+          if (!activeTables.includes(t.aggregate.field.split(".")[0]) || !findColumn(t.aggregate.field)) {
+            const ds = getDatasetByPhysical(t.base);
+            const numCol = ds && ds.columns.find(c => /INT|DECIMAL/i.test(c.type)) || ds?.columns[0];
+            t.aggregate.field = `${t.base}.${numCol ? numCol.name : "id"}`;
+          }
+          t.aggregate.groupBy = t.aggregate.groupBy.filter(g => activeTables.includes(g.split(".")[0]) && findColumn(g));
+        }
+        t.returns = t.returns.filter(r => r.source === "metric" || (activeTables.includes(r.source.split(".")[0]) && findColumn(r.source)));
+      }
+
+      function normalizeToolForPattern(t) {
+        if (t.pattern === "aggregate") {
+          if (!t.aggregate) {
+            const baseDs = getDatasetByPhysical(t.base);
+            const pkName = baseDs ? baseDs.pk : "id";
+            t.aggregate = { func: "COUNT", field: `${t.base}.${pkName}`, output: "item_count", groupBy: [], sortDir: "desc" };
+          }
+          const groupReturns = t.aggregate.groupBy.map(ref => {
+            const existing = t.returns.find(r => r.source === ref);
+            const [tbl, col] = ref.split(".");
+            const ds = getDatasetByPhysical(tbl);
+            const c = ds && ds.columns.find(x => x.name === col);
+            return existing || { source: ref, name: c ? c.logical : col, unit: "" };
+          });
+          const metricReturn = t.returns.find(r => r.source === "metric") || { source: "metric", name: t.aggregate.output, unit: "" };
+          t.returns = [...groupReturns, metricReturn];
+        } else {
+          t.returns = t.returns.filter(r => r.source !== "metric");
+          if (!t.returns.length) {
+            const cands = getReturnCandidates(t).slice(0, 4);
+            t.returns = cands.map(c => ({ ...c }));
+          }
+        }
+      }
+
+      document.querySelector(".tool-list-panel").addEventListener("click", event => {
+        if (event.target.closest("[data-action='add-tool']")) createBlankTool();
+      });
+
+      function createBlankTool() {
+        const firstDs = state.datasets[0];
+        const base = firstDs ? firstDs.physical : "orders";
+        const firstCol = firstDs ? firstDs.columns[0].name : "id";
+        state.tools.push({
+          id: Date.now(), enabled: true, name: `custom_query_${state.tools.length + 1}`, title: `自定义查询 ${state.tools.length + 1}`,
+          desc: "", pattern: "filter", base, joins: [], conditions: [],
+          params: [{ name: "keyword_or_id", label: "查询条件值", bind: "eq", field: `${base}.${firstCol}`, defaultValue: "", max: "", required: false }],
+          aggregate: null, returns: (firstDs ? firstDs.columns.filter(c => c.expose).slice(0, 4) : []).map(c => ({ source: `${base}.${c.name}`, name: c.logical, unit: "" })),
+          tested: false
+        });
+        state.currentToolIndex = state.tools.length - 1;
+        state.testToolIndex = state.currentToolIndex;
+        renderToolList(); renderToolEditor(); renderTestPanel(); updateGlobalPreviews();
+      }
+
+      // ---------- STEP 4 试跑与发布 ----------
+      function renderTestPanel() {
+        if (state.testToolIndex >= state.tools.length) state.testToolIndex = Math.max(0, state.tools.length - 1);
+        const active = state.tools[state.testToolIndex];
+        const cards = document.getElementById("test-tool-cards");
+        cards.innerHTML = state.tools.map((t, i) => `
+          <div class="test-tool-card ${i === state.testToolIndex ? "is-active" : ""}">
+            <label class="inline-check" style="min-height:28px;padding:0;font-weight:700"><input type="checkbox" data-enable-tool="${i}" ${t.enabled ? "checked" : ""}>启用到此 MCP</label>
+            <div class="mono" style="font-size:12px;margin:4px 0;color:var(--text-secondary);word-break:break-all">${esc(t.name)}</div>
+            <div style="margin-bottom:6px"><span class="badge ${t.tested ? "badge-success" : "badge-warning"}">${t.tested ? "已确认基准" : "待试跑确认"}</span></div>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="select-test-tool" data-index="${i}">载入试跑</button>
+          </div>`).join("");
+
+        if (!active) {
+          document.getElementById("test-inputs").innerHTML = '<p class="hint">请先在第 3 步创建工具。</p>';
+          document.getElementById("test-result-area").innerHTML = "";
+          return;
+        }
+        document.getElementById("test-panel-title").textContent = `试跑：${active.title || active.name}`;
+        document.getElementById("test-inputs").innerHTML = active.params.length ? active.params.map((p, i) => {
+          if (p.bind === "date_range") {
+            return `<div class="field" style="margin:0"><label for="test-p-${i}-s">${esc(p.label || p.name)}（开始 / 结束）</label><div style="display:flex;gap:6px"><input type="date" id="test-p-${i}-s" data-test-param="${esc(p.name)}" data-part="start" value="2026-12-20"><input type="date" aria-label="${esc(p.label)} 结束日期" data-test-param="${esc(p.name)}" data-part="end" value="2026-12-30"></div></div>`;
+          }
+            const pType = paramToSchema(p).type;
+          const isNumericInput = pType === "integer" || pType === "number";
+          const defaultSample = p.defaultValue !== "" ? p.defaultValue : (p.bind === "in" ? "paid,shipped" : (isNumericInput ? "10086" : (p.bind === "contains" ? "机械键盘" : "O20261229001")));
+          return `<div class="field" style="margin:0"><label for="test-p-${i}">${esc(p.label || p.name)}<span class="mono hint">（${esc(p.name)}${p.required ? " · 必填" : ""}）</span></label><input type="${isNumericInput ? "number" : "text"}" class="mono" id="test-p-${i}" data-test-param="${esc(p.name)}" value="${esc(defaultSample)}" placeholder="${esc(defaultSample)}"></div>`;
+        }).join("") : '<p class="hint" style="grid-column:1/-1">此工具没有开放参数，点击“运行测试查询”直接执行固定规则。</p>';
+
+        if (!state.lastTest || state.lastTest.toolId !== active.id) {
+          document.getElementById("test-result-area").innerHTML = active.tested
+            ? '<div class="callout callout-success" style="margin:0"><div class="callout-title">已有一份确认过的验收基准</div>如需复核，点击右上角「运行测试查询」用当前表单参数重新跑一次。</div>'
+            : '<div class="callout callout-warning" style="margin:0">尚未运行试跑。请先点击右上角「运行测试查询」，核对结果后再确认。</div>';
+          document.getElementById("confirm-test-btn").textContent = active.tested ? "已确认（可重新试跑更新）" : "结果符合预期，确认为验收基准";
+        } else {
+          renderLastTestResult();
+        }
+      }
+
+      function mockRowsFor(tool) {
+        return [0, 1, 2].map(i => {
+          const row = {};
+          tool.returns.forEach(r => {
+            if (r.name.includes("product_id") || r.name === "id") row[r.name] = ["10086", "10012", "10105"][i];
+            else if (r.name === "order_id") row[r.name] = ["90001", "90002", "90003"][i];
+            else if (r.name.includes("name")) row[r.name] = ["机械键盘 Pro", "降噪耳机 Air", "便携显示器 15.6"][i];
+            else if (r.name.includes("quantity") || r.name.includes("count")) row[r.name] = [583, 541, 520][i];
+            else if (r.name.includes("amount")) row[r.name] = ["128.50", "199.00", "329.00"][i];
+            else if (r.name.includes("status")) row[r.name] = ["paid", "shipped", "completed"][i];
+            else if (r.name.includes("time") || r.name.includes("at")) row[r.name] = ["2026-12-29T15:04:05+08:00", "2026-12-28T11:20:10+08:00", "2026-12-27T09:12:40+08:00"][i];
+            else row[r.name] = ["ORD20261229001", "ORD20261228007", "ORD20261227019"][i] || `VAL_${i + 1}`;
+          });
+          return row;
+        });
+      }
+
+      function renderLastTestResult() {
+        const t = state.tools.find(x => x.id === state.lastTest.toolId);
+        if (!t) return;
+        const rows = state.lastTest.rows;
+        const keys = t.returns.map(r => r.name);
+        document.getElementById("test-result-area").innerHTML = `
+          <div class="callout callout-info" style="margin-bottom:10px;padding:10px 12px">
+            <div class="callout-title">本次实际生效口径（试跑回显）</div>
+            <div>参数：<code>${esc(JSON.stringify(state.lastTest.params))}</code></div>
+            <div style="margin-top:3px">固定规则：${esc(t.conditions.map(c => `${columnLabel(c.field).split("（")[0]} ${OP_LABELS[c.op]} ${formatFixedValue(c)}`).join("；") || "无")} · 耗时 38ms（模拟）</div>
+          </div>
+          <div class="table-wrap"><table><thead><tr>${keys.map(k => `<th scope="col">${esc(k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${keys.map(k => `<td class="mono">${esc(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <p class="hint" style="margin:8px 0 0">row_count: ${rows.length} · ${t.pattern === "aggregate" ? "Top N 汇总结果按本次口径完整返回" : "has_more: true（演示存在下一页）"}</p>`;
+      }
+
+      function renderChecklist() {
+        const titleOk = document.getElementById("title").value.trim().length > 0;
+        const slugOk = /^[a-z0-9_-]+$/.test(document.getElementById("slug").value.trim());
+        const enabled = state.tools.filter(t => t.enabled);
+        const testedAll = enabled.length > 0 && enabled.every(t => t.tested);
+        const namesOk = enabled.every(t => /^[a-z][a-z0-9_]*$/.test(t.name) && t.desc.trim().length > 0);
+        const items = [
+          { ok: titleOk && slugOk, text: "MCP 名称与 slug 格式合法" },
+          { ok: state.datasets.length > 0, text: `已纳入 ${state.datasets.length} 张物理表并定义字段映射` },
+          { ok: enabled.length > 0, text: `已启用 ${enabled.length} 个自定义工具` },
+          { ok: namesOk, text: namesOk ? "启用工具的英文工具名与业务描述齐全" : "部分启用工具缺少合法英文工具名（小写字母开头/下划线）或业务描述" },
+          { ok: testedAll, text: testedAll ? "所有启用工具均已试跑并由管理员确认基准" : "仍有启用工具未试跑确认（修改规则后需重新确认）" }
+        ];
+        const list = document.getElementById("publish-checklist");
+        list.textContent = "";
+        items.forEach(it => {
+          const li = document.createElement("li");
+          const span = document.createElement("span");
+          span.textContent = it.text;
+          const badge = document.createElement("span");
+          badge.className = it.ok ? "badge badge-success" : "badge badge-warning";
+          badge.textContent = it.ok ? "✓ 通过" : "待处理";
+          li.append(span, badge);
+          list.appendChild(li);
+        });
+      }
+
+      document.getElementById("test-tool-cards").addEventListener("click", event => {
+        const btn = event.target.closest("[data-action='select-test-tool']");
+        if (!btn) return;
+        state.testToolIndex = Number(btn.dataset.index);
+        state.lastTest = null;
+        renderTestPanel();
+      });
+      document.getElementById("test-tool-cards").addEventListener("change", event => {
+        const cb = event.target.closest("[data-enable-tool]");
+        if (!cb) return;
+        state.tools[Number(cb.dataset.enableTool)].enabled = cb.checked;
+        updateGlobalPreviews();
+        renderTestPanel();
+      });
+
+      document.getElementById("run-test-btn").addEventListener("click", () => {
+        const t = state.tools[state.testToolIndex];
+        if (!t) return;
+        errorSummary.hidden = true;
+        const missIdx = missingConditionIndex(t);
+        const cfgProblem = toolConfigProblem(t);
+        if (missIdx !== -1 || cfgProblem) {
+          document.getElementById("test-result-area").innerHTML = `<div class="callout callout-warning" style="margin:0"><div class="callout-title">当前工具配置不完整，无法试跑</div>${esc(cfgProblem)}。<div style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" data-goto-edit-tool="${state.testToolIndex}">回第 3 步修改此工具</button></div></div>`;
+          return;
+        }
+        const params = {};
+        document.querySelectorAll("#test-inputs [data-test-param]").forEach(el => {
+          const key = el.dataset.testParam;
+          if (el.dataset.part) { params[key] = params[key] || {}; params[key][el.dataset.part] = el.value; }
+          else params[key] = el.type === "number" ? Number(el.value) : el.value;
+        });
+        const btn = document.getElementById("run-test-btn");
+        btn.setAttribute("aria-busy", "true");
+        btn.textContent = "执行中…";
+        setTimeout(() => {
+          btn.removeAttribute("aria-busy");
+          btn.textContent = "运行测试查询";
+          t.tested = false;
+          state.lastTest = { toolId: t.id, params, rows: mockRowsFor(t) };
+          renderToolList();
+          renderTestPanel();
+          updateGlobalPreviews();
+          document.getElementById("confirm-test-btn").focus();
+        }, 450);
+      });
+
+      document.getElementById("test-result-area").addEventListener("click", event => {
+        const btn = event.target.closest("[data-goto-edit-tool]");
+        if (!btn) return;
+        state.currentToolIndex = Number(btn.dataset.gotoEditTool);
+        renderToolList();
+        renderToolEditor();
+        errorSummary.hidden = true;
+        goToStep(3);
+      });
+
+      document.getElementById("confirm-test-btn").addEventListener("click", () => {
+        errorSummary.hidden = true;
+        const t = state.tools[state.testToolIndex];
+        if (!t) return;
+        if (!state.lastTest || state.lastTest.toolId !== t.id) {
+          document.getElementById("run-test-btn").focus();
+          document.getElementById("test-result-area").innerHTML = '<div class="callout callout-warning" style="margin:0">请先点击「运行测试查询」并查看结果，然后再确认基准。</div>';
+          return;
+        }
+        t.tested = true;
+        document.getElementById("confirm-test-btn").textContent = "已确认为验收基准 ✓";
+        renderToolList();
+        renderTestPanel();
+        updateGlobalPreviews();
+        document.getElementById("test-confirm-hint").textContent = "已保存验收基线；若之后修改查询规则，状态会自动重置为待确认。";
+      });
+
+      // ---------- 步骤切换与表单提交 ----------
+      const form = document.getElementById("mcp-form");
+      const errorSummary = document.getElementById("error-summary");
+      function goToStep(step, focusHeading = true) {
+        state.step = Math.min(Math.max(step, 1), 4);
+        document.querySelectorAll(".wizard-step").forEach(s => { s.hidden = Number(s.dataset.step) !== state.step; });
+        document.querySelectorAll(".step-nav-btn").forEach(b => {
+          const n = Number(b.dataset.stepTarget);
+          if (n === state.step) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+          if (n <= state.step) b.classList.add("is-visited");
+        });
+        document.getElementById("progress-text").textContent = `第 ${state.step} 步，共 4 步`;
+        document.getElementById("progress-percent").textContent = `${state.step * 25}%`;
+        document.getElementById("step-progress").value = state.step;
+        document.getElementById("prev-step-btn").disabled = state.step === 1;
+        const next = document.getElementById("next-step-btn");
+        next.hidden = state.step === 4;
+        next.textContent = NEXT_LABELS[state.step] || "下一步 →";
+        document.getElementById("publish-btn").hidden = state.step !== 4;
+        form.setAttribute("aria-labelledby", `step-heading-${state.step}`);
+        if (focusHeading) {
+          const h = document.getElementById(`step-heading-${state.step}`);
+          h.focus({ preventScroll: true });
+          const headerHeight = document.querySelector(".topbar").getBoundingClientRect().height;
+          window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + window.scrollY - headerHeight - 14), behavior: "instant" });
+        }
+        updateGlobalPreviews();
+      }
+
+      document.querySelectorAll(".step-nav-btn").forEach(b => b.addEventListener("click", () => { errorSummary.hidden = true; goToStep(Number(b.dataset.stepTarget)); }));
+      document.getElementById("prev-step-btn").addEventListener("click", () => goToStep(state.step - 1));
+      document.getElementById("next-step-btn").addEventListener("click", () => { errorSummary.hidden = true; goToStep(state.step + 1); });
+
+      form.addEventListener("input", event => {
+        if (["title", "slug", "description", "version", "public_registry"].includes(event.target.id) || event.target.name === "data_source_id") updateGlobalPreviews();
+      });
+      document.getElementById("data_source").addEventListener("change", updateGlobalPreviews);
+
+      document.getElementById("save-draft-btn").addEventListener("click", event => {
+        const btn = event.currentTarget;
+        btn.textContent = "草稿已保存 ✓";
+        setTimeout(() => { btn.textContent = "保存草稿"; }, 1400);
+      });
+
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        const problems = [];
+        let targetStep = null;
+        const title = document.getElementById("title").value.trim();
+        const slug = document.getElementById("slug").value.trim();
+        if (!title) { problems.push("第 1 步：MCP 显示名称不能为空"); targetStep = targetStep || 1; }
+        if (!/^[a-z0-9_-]+$/.test(slug)) { problems.push("第 1 步：slug 只能包含小写字母、数字、下划线或连字符"); targetStep = targetStep || 1; }
+        if (!state.datasets.length) { problems.push("第 2 步：至少纳入一张物理表"); targetStep = targetStep || 2; }
+
+        const enabled = state.tools.filter(t => t.enabled);
+        const badName = enabled.find(t => toolConfigProblem(t));
+        if (badName) {
+          problems.push(`第 3 步：工具「${badName.name || badName.title}」${toolConfigProblem(badName)}`);
+          targetStep = 3;
+          state.currentToolIndex = state.tools.indexOf(badName);
+          renderToolList(); renderToolEditor();
+        }
+        if (!enabled.length) { problems.push("第 4 步：至少启用一个自定义工具"); targetStep = targetStep || 4; }
+        const untested = enabled.filter(t => !t.tested);
+        if (untested.length) {
+          problems.push(`第 4 步：以下工具尚未试跑确认基准：${untested.map(t => t.title || t.name).join("、")}（或刚修改过规则）`);
+          targetStep = targetStep || 4;
+          state.testToolIndex = state.tools.indexOf(untested[0]);
+          renderTestPanel();
+        }
+
+        if (problems.length) {
+          errorListRender(problems);
+          if (targetStep !== state.step) goToStep(targetStep, false);
+          errorSummary.hidden = false;
+          errorSummary.focus();
+          return;
+        }
+        errorSummary.hidden = true;
+        document.getElementById("success-summary").textContent = `从零创建完成：自定义了 ${state.datasets.length} 个业务数据集映射和 ${enabled.length} 个查询工具，全部通过试跑确认。`;
+        document.getElementById("success-url").textContent = `https://agentic-query.internal/mcp/${slug}`;
+        document.getElementById("success-dialog").showModal();
+      });
+
+      function errorListRender(messages) {
+        const ul = document.getElementById("error-list");
+        ul.textContent = "";
+        messages.forEach(m => { const li = document.createElement("li"); li.textContent = m; ul.appendChild(li); });
+      }
+
+      // 预览 Tab
+      const previewTabs = Array.from(document.querySelectorAll(".preview-tab"));
+      function selectPreviewTab(tab) {
+        previewTabs.forEach(t => {
+          const active = t === tab;
+          t.setAttribute("aria-selected", String(active));
+          t.tabIndex = active ? 0 : -1;
+          document.getElementById(t.getAttribute("aria-controls")).hidden = !active;
+        });
+      }
+      previewTabs.forEach((tab, i) => {
+        tab.addEventListener("click", () => selectPreviewTab(tab));
+        tab.addEventListener("keydown", e => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          e.preventDefault();
+          const next = previewTabs[e.key === "ArrowRight" ? (i + 1) % previewTabs.length : (i - 1 + previewTabs.length) % previewTabs.length];
+          selectPreviewTab(next); next.focus();
+        });
+      });
+
+      // 弹窗
+      document.querySelectorAll("[data-close-dialog]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.closeDialog).close()));
+      document.getElementById("open-source-dialog").addEventListener("click", () => document.getElementById("source-dialog").showModal());
+      document.getElementById("open-payload-dialog").addEventListener("click", () => document.getElementById("payload-dialog").showModal());
+      document.getElementById("view-tools-after-publish").addEventListener("click", () => {
+        document.getElementById("success-dialog").close();
+        selectPreviewTab(document.getElementById("tab-tools"));
+      });
+      document.getElementById("copy-json-btn").addEventListener("click", async e => {
+        try { await navigator.clipboard.writeText(document.getElementById("dialog-json-output").textContent); e.currentTarget.textContent = "已复制 ✓"; }
+        catch { e.currentTarget.textContent = "请手动复制"; }
+        setTimeout(() => { e.currentTarget.textContent = "复制 JSON"; }, 1400);
+      });
+      document.getElementById("quick-source-form").addEventListener("submit", event => {
+        event.preventDefault();
+        const formEl = event.currentTarget;
+        const invalid = Array.from(formEl.querySelectorAll("input")).filter(i => { const ok = i.checkValidity(); if (!ok) i.setAttribute("aria-invalid", "true"); return !ok; });
+        if (invalid.length) { invalid[0].focus(); return; }
+        const name = document.getElementById("ds-name").value.trim();
+        const opt = document.createElement("option");
+        opt.value = "9"; opt.textContent = `#9 ${name}（新建 · 连接测试通过）`;
+        document.getElementById("data_source").appendChild(opt);
+        document.getElementById("data_source").value = "9";
+        document.getElementById("source-dialog").close();
+        updateGlobalPreviews();
+      });
+
+      renderPhysicalTables();
+      renderDatasetEditor();
+      renderToolList();
+      renderToolEditor();
+      renderTestPanel();
+      updateGlobalPreviews();
+    })();
+  </script>
+</body>
+</html>

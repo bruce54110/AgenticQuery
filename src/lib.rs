@@ -13,6 +13,7 @@ pub mod sql_compiler;
 
 pub(crate) mod datasource;
 pub(crate) mod duck;
+pub(crate) mod engine;
 
 pub use config::MySqlConnectionConfig;
 pub use dsl::{
