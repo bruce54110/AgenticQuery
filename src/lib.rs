@@ -11,6 +11,9 @@ pub mod model;
 pub mod query;
 pub mod sql_compiler;
 
+pub(crate) mod datasource;
+pub(crate) mod duck;
+
 pub use config::MySqlConnectionConfig;
 pub use dsl::{
     FilterExpr, FilterOp, MatchClause, MatchOp, QueryDsl, SortItem, SortOrder, parse_query_dsl,
