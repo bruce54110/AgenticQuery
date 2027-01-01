@@ -49,7 +49,7 @@
 | `1` | `MYSQL_CONNECTION_FAILED` | MySQL 连接拒绝、网络超时、连接丢失（`retryable=true`） |
 | `1` | `MYSQL_AUTH_FAILED` | MySQL 认证失败（如 1045 Access denied，`retryable=false`） |
 | `1` | `MYSQL_PERMISSION_DENIED` | 权限不足（如 1142 command denied，`retryable=false`） |
-| `1` | `TABLE_NOT_FOUND` | 表或库不存在（如 1146，`retryable=false`） |
-| `1` | `QUERY_EXECUTION_FAILED` | 其他 SQL 执行/结果读取错误（超时/中断时 `retryable=true`） |
+| `1` | `TABLE_NOT_FOUND` | 保留错误码（Schema 兼容保留；查询执行路径不单独返回，统一归 `QUERY_EXECUTION_FAILED`） |
+| `1` | `QUERY_EXECUTION_FAILED` | DuckDB 连接执行查询/SQL 报错（含表或列不存在、语法/类型错误及结果读取失败等，`retryable=false`，`message` 为引擎原始错误文本并经密码脱敏） |
 
 CLI 参数语法错误同样返回退出码 `2` 与 `INVALID_ARGUMENT` JSON（人类提示不混入 stdout JSON）。

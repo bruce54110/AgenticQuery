@@ -144,3 +144,121 @@ fn non_json_dsl_and_file_stdin_modes() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["error"]["code"], json!("INVALID_DSL"));
 }
+
+fn run_session_cmd(args: &[&str], stdin_text: &str) -> std::process::Output {
+    use std::io::Write;
+    let mut child = Command::new(bin())
+        .args(args)
+        .env_remove("MYSQL_USER")
+        .env_remove("MYSQL_DATABASE")
+        .env("AI_SEARCH_MYSQL_PASSWORD", "SuperSecretPw123!")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn session cli");
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(stdin_text.as_bytes()).unwrap();
+    }
+    child.wait_with_output().expect("wait session cli")
+}
+
+#[test]
+fn session_invalid_arguments_return_exit_2() {
+    for args in [
+        vec!["session"],
+        vec!["session", "--user", "u"],
+        vec!["session", "--user", "u", "--database", "d", "--port", "0"],
+        vec![
+            "session",
+            "--user",
+            "u",
+            "--database",
+            "d",
+            "--memory-limit",
+            "bad",
+        ],
+        vec![
+            "session",
+            "--user",
+            "u",
+            "--database",
+            "d",
+            "--query",
+            "{\"from\":\"t\"}",
+        ],
+    ] {
+        let out = run_session_cmd(&args, "quit\n");
+        assert_eq!(out.status.code(), Some(2), "args: {args:?}");
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let v: Value = serde_json::from_str(stdout.trim()).expect("valid error json");
+        assert_eq!(
+            v["error"]["code"],
+            json!("INVALID_ARGUMENT"),
+            "args: {args:?}"
+        );
+        assert!(!stdout.contains("SuperSecretPw123!"));
+    }
+}
+
+#[test]
+fn session_init_failure_exits_without_consuming_stdin() {
+    let out = run_session_cmd(
+        &[
+            "session",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "1",
+            "--user",
+            "u",
+            "--database",
+            "d",
+        ],
+        "{\"action\":\"search\",\"query\":{\"from\":\"t\"}}\nquit\n",
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = stdout.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "expected single init error line: {stdout}");
+    let v: Value = serde_json::from_str(lines[0]).expect("valid error json");
+    assert_eq!(v["schema_version"], json!("1.0"));
+    assert!(v["error"]["code"].is_string());
+    assert!(v["error"]["retryable"].is_boolean());
+    assert!(!stdout.contains("SuperSecretPw123!"));
+}
+
+#[test]
+fn session_non_tty_keeps_stderr_free_of_prompt_and_stdout_json_only() {
+    for args in [
+        vec!["session", "--user", "u"],
+        vec![
+            "session",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "1",
+            "--user",
+            "u",
+            "--database",
+            "d",
+        ],
+    ] {
+        let out = run_session_cmd(&args, "quit\n");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            !stderr.contains("agentic-query>"),
+            "prompt leaked to stderr: {stderr}"
+        );
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            !stdout.contains("agentic-query>"),
+            "prompt leaked to stdout"
+        );
+        for line in stdout.lines().filter(|l| !l.trim().is_empty()) {
+            let v: Value = serde_json::from_str(line).expect("stdout line is valid JSON");
+            assert!(v.get("error").is_some() || v.get("rows").is_some());
+        }
+    }
+}

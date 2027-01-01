@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cli;
 pub mod config;
 pub mod dsl;
 pub mod engine;
@@ -13,7 +14,7 @@ pub mod sql_compiler;
 
 pub(crate) mod datasource;
 pub(crate) mod duck;
-pub(crate) mod engine;
+pub(crate) mod engine1;
 
 pub use config::MySqlConnectionConfig;
 pub use dsl::{

@@ -87,7 +87,12 @@ pub(crate) fn execute_prepared(
     compiled: &CompiledQuery,
     password: &str,
 ) -> Result<PreparedResult, QueryError> {
-    map_engine_result(execute_prepared_inner(conn, compiled), password)
+    execute_prepared_inner(conn, compiled).map_err(|e| {
+        QueryError::new(
+            ErrorCode::QueryExecutionFailed,
+            redact_secret(&e.to_string(), password),
+        )
+    })
 }
 
 fn execute_prepared_inner(
@@ -286,6 +291,29 @@ pub(crate) fn value_ref_to_json(v: ValueRef<'_>) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn execute_prepared_failure_keeps_duckdb_message_and_query_failed_code() {
+        let dsl =
+            crate::dsl::parse_query_dsl(r#"{"from":"articles_missing_xyz","limit":5}"#).unwrap();
+        let compiled =
+            crate::sql_compiler::compile_dsl_sql(&dsl, &["articles_missing_xyz"]).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        let err = execute_prepared(&conn, &compiled, "").expect_err("missing table must fail");
+        assert_eq!(err.code, ErrorCode::QueryExecutionFailed);
+        assert!(!err.retryable);
+
+        let conn2 = Connection::open_in_memory().unwrap();
+        let raw_msg = conn2
+            .prepare(&compiled.sql)
+            .map(|_| ())
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err.message, raw_msg,
+            "message must equal duckdb::Error message verbatim"
+        );
+    }
 
     #[test]
     fn engine_error_classification_and_redaction() {
