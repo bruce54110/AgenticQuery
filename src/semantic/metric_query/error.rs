@@ -24,6 +24,14 @@ pub enum MetricQueryErrorCode {
     TimeFieldAmbiguous,
     /// 未显式指定时间字段且全部默认回退候选均无可用值。
     TimeFieldRequired,
+    /// 请求的维表没有从主事实出发的一跳正向关联边。
+    NoPath,
+    /// 主事实到同一维表存在两条及以上正向关联边导致路径歧义。
+    AmbiguousPath,
+    /// 关联方向、类型或关联键列定义不受支持。
+    UnsupportedRelation,
+    /// 模型行权限配置在当前数据集位置或关联形态下暂不支持执行。
+    PolicyUnsupported,
 }
 
 impl MetricQueryErrorCode {
@@ -39,6 +47,10 @@ impl MetricQueryErrorCode {
             Self::TimeRangeExceedsLimit => "TIME_RANGE_EXCEEDS_LIMIT",
             Self::TimeFieldAmbiguous => "TIME_FIELD_AMBIGUOUS",
             Self::TimeFieldRequired => "TIME_FIELD_REQUIRED",
+            Self::NoPath => "E_NO_PATH",
+            Self::AmbiguousPath => "AMBIGUOUS_PATH",
+            Self::UnsupportedRelation => "UNSUPPORTED_RELATION",
+            Self::PolicyUnsupported => "POLICY_UNSUPPORTED",
         }
     }
 }
@@ -189,6 +201,50 @@ impl MetricQueryError {
         )
     }
 
+    /// 构造主事实到维表缺少一跳正向关联边的错误（E_NO_PATH，固定 path 与 details.reason）。
+    pub(crate) fn no_path(dataset_name: &str) -> Self {
+        Self::new(
+            MetricQueryErrorCode::NoPath,
+            format!("no direct join relationship declared to dimension '{dataset_name}'"),
+            Some("relationships".to_string()),
+            json!({"dataset": dataset_name, "reason": "no_direct_relation"}),
+            None,
+        )
+    }
+
+    /// 构造主事实到同一维表存在多条正向边的歧义错误（AMBIGUOUS_PATH）。
+    pub(crate) fn ambiguous_path(dataset_name: &str) -> Self {
+        Self::new(
+            MetricQueryErrorCode::AmbiguousPath,
+            format!("multiple join paths to dimension '{dataset_name}', ask admin to resolve"),
+            Some("relationships".to_string()),
+            json!({"dataset": dataset_name, "reason": "multiple_paths"}),
+            None,
+        )
+    }
+
+    /// 构造方向或关联键列不受支持的关系错误（UNSUPPORTED_RELATION），`reason` 使用固定原因码常量。
+    pub(crate) fn unsupported_relation(dataset_name: &str, reason: &str) -> Self {
+        Self::new(
+            MetricQueryErrorCode::UnsupportedRelation,
+            format!("unsupported join relation on dimension '{dataset_name}' ({reason})"),
+            Some("relationships".to_string()),
+            json!({"dataset": dataset_name, "reason": reason}),
+            None,
+        )
+    }
+
+    /// 构造本次关联维表配置了非空行权限而当前阶段不支持的错误（POLICY_UNSUPPORTED）。
+    pub(crate) fn policy_on_dimension_unsupported(dataset_name: &str) -> Self {
+        Self::new(
+            MetricQueryErrorCode::PolicyUnsupported,
+            "row policy on joined dimension table is not supported in stage 04",
+            Some("policy.dataset_filters".to_string()),
+            json!({"reason": "policy_on_dimension_unsupported", "dataset": dataset_name}),
+            None,
+        )
+    }
+
     /// 返回稳定错误码枚举。
     pub fn code(&self) -> MetricQueryErrorCode {
         self.code
@@ -297,6 +353,54 @@ mod tests {
                 .contains("table_that_does_not_exist_999")
         );
         assert!(!err.retryable());
+    }
+
+    #[test]
+    fn stage04_path_relation_constructors_contract() {
+        let p = MetricQueryError::no_path("products");
+        assert_eq!(p.code_str(), "E_NO_PATH");
+        assert_eq!(p.path(), Some("relationships"));
+        assert_eq!(
+            p.details(),
+            &json!({"dataset": "products", "reason": "no_direct_relation"})
+        );
+        let a = MetricQueryError::ambiguous_path("products");
+        assert_eq!(a.code_str(), "AMBIGUOUS_PATH");
+        assert_eq!(a.details()["reason"], json!("multiple_paths"));
+        let u = MetricQueryError::unsupported_relation("products", "invalid_join_columns");
+        assert_eq!(u.code_str(), "UNSUPPORTED_RELATION");
+        assert_eq!(u.path(), Some("relationships"));
+        assert_eq!(u.details()["reason"], json!("invalid_join_columns"));
+        assert!(!p.retryable() && !a.retryable() && !u.retryable());
+    }
+
+    #[test]
+    fn stage04_policy_on_dim_constructor_contract() {
+        let err = MetricQueryError::policy_on_dimension_unsupported("products");
+        assert_eq!(err.code_str(), "POLICY_UNSUPPORTED");
+        assert_eq!(err.path(), Some("policy.dataset_filters"));
+        assert_eq!(
+            err.details(),
+            &json!({"reason": "policy_on_dimension_unsupported", "dataset": "products"})
+        );
+        assert!(!err.retryable());
+    }
+
+    #[test]
+    fn stage04_join_error_codes_as_str_match_contract() {
+        assert_eq!(MetricQueryErrorCode::NoPath.as_str(), "E_NO_PATH");
+        assert_eq!(
+            MetricQueryErrorCode::AmbiguousPath.as_str(),
+            "AMBIGUOUS_PATH"
+        );
+        assert_eq!(
+            MetricQueryErrorCode::UnsupportedRelation.as_str(),
+            "UNSUPPORTED_RELATION"
+        );
+        assert_eq!(
+            MetricQueryErrorCode::PolicyUnsupported.as_str(),
+            "POLICY_UNSUPPORTED"
+        );
     }
 
     #[test]

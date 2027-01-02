@@ -21,9 +21,20 @@ const TOP_ALLOWED_KEYS: [&str; 7] = [
 const FILTER_ALLOWED_KEYS: [&str; 3] = ["field", "op", "value"];
 const SORT_ALLOWED_KEYS: [&str; 2] = ["by", "order"];
 
+/// 解析后的字段引用：记录所属数据集下标、字段下标与请求原始字符串。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FieldRef {
+    /// 所属数据集在 `model.datasets` 中的下标（`0` 为主事实数据集）。
+    pub dataset_index: usize,
+    /// 字段在所属数据集 `fields` 中的下标。
+    pub field_index: usize,
+    /// 请求中的原始字段引用字符串（裸名或维表限定名）。
+    pub raw: String,
+}
+
 #[derive(Debug)]
 pub(crate) struct ValidatedFilter {
-    pub field_index: usize,
+    pub field_ref: FieldRef,
     pub op: FilterOpKind,
     pub value: Value,
 }
@@ -36,17 +47,19 @@ pub(crate) struct ValidatedSort {
 
 #[derive(Debug)]
 pub(crate) struct ValidatedQuery {
-    pub dimensions: Vec<usize>,
+    pub dimensions: Vec<FieldRef>,
     pub metrics: Vec<usize>,
     pub filters: Vec<ValidatedFilter>,
     pub sort: Vec<ValidatedSort>,
     pub limit: i64,
     pub time_window: Option<super::time::TimeWindow>,
+    /// 已校验的一跳维表关联计划（按维表逻辑名升序，空表示无维表关联）。
+    pub join_specs: Vec<super::join::DimJoinSpec>,
 }
 
 struct ResolvedFilter<'a> {
     index: usize,
-    field_index: usize,
+    field_ref: FieldRef,
     op: &'a str,
     value: Option<&'a Value>,
 }
@@ -254,44 +267,25 @@ fn stage2_validate_shapes(map: &Map<String, Value>) -> Result<RawShapes, MetricQ
     })
 }
 
-/// 按逻辑字段名解析 datasets[0].fields 下标：先判存在（E_NAME_NOT_FOUND），再判 exposed=false（FIELD_NOT_EXPOSED）。
-fn resolve_field_index(
-    dataset: &DatasetDef,
-    name: &str,
-    path: &str,
-) -> Result<usize, MetricQueryError> {
-    let idx = dataset
-        .fields
-        .iter()
-        .position(|f| f.name == name)
-        .ok_or_else(|| {
-            MetricQueryError::name_not_found(
-                Some(path.to_string()),
-                format!("field '{name}' is not declared on target dataset"),
-                json!({"field": name}),
-            )
-        })?;
-    if !dataset.fields[idx].exposed {
-        return Err(MetricQueryError::field_not_exposed(
-            Some(path.to_string()),
-            name,
-        ));
-    }
-    Ok(idx)
-}
-
 struct ResolvedNames<'a> {
     metrics: Vec<usize>,
-    dimensions: Vec<usize>,
+    dimensions: Vec<FieldRef>,
     filters: Vec<ResolvedFilter<'a>>,
 }
 
 /// 阶段 3：按 metrics → dimensions → filters 顺序做名称存在性与开放权限解析，只返回下标不碰值类型。
 fn stage3_resolve_names<'a>(
-    dataset: &DatasetDef,
+    model: &ModelFile,
     map: &'a Map<String, Value>,
     shapes: &RawShapes,
 ) -> Result<ResolvedNames<'a>, MetricQueryError> {
+    let dataset = model.datasets.first().ok_or_else(|| {
+        invalid(
+            Some("dataset".to_string()),
+            "model must declare datasets",
+            json!({"reason": "invalid_model"}),
+        )
+    })?;
     let mut metrics = Vec::with_capacity(shapes.metric_names.len());
     for (i, name) in shapes.metric_names.iter().enumerate() {
         let idx = dataset
@@ -310,8 +304,9 @@ fn stage3_resolve_names<'a>(
 
     let mut dimensions = Vec::with_capacity(shapes.dim_names.len());
     for (i, name) in shapes.dim_names.iter().enumerate() {
-        dimensions.push(resolve_field_index(
-            dataset,
+        dimensions.push(super::join::parse_field_ref(
+            model,
+            0,
             name,
             &format!("dimensions[{i}]"),
         )?);
@@ -328,12 +323,12 @@ fn stage3_resolve_names<'a>(
                 )
             })?;
             let field_name = obj.get("field").and_then(Value::as_str).unwrap_or_default();
-            let field_index =
-                resolve_field_index(dataset, field_name, &format!("filters[{i}].field"))?;
+            let field_ref =
+                super::join::parse_field_ref(model, 0, field_name, &format!("filters[{i}].field"))?;
             let op = obj.get("op").and_then(Value::as_str).unwrap_or_default();
             filters.push(ResolvedFilter {
                 index: i,
-                field_index,
+                field_ref,
                 op,
                 value: obj.get("value"),
             });
@@ -429,13 +424,25 @@ fn validate_filter_value(
 
 /// 阶段 4 前半：按 filters 顺序校验操作符与值类型；timestamp 字段的所有过滤（含 is_null）统一报 timestamp_filter_unsupported。
 fn validate_filters_values(
-    dataset: &DatasetDef,
+    model: &ModelFile,
     filters: &[ResolvedFilter<'_>],
 ) -> Result<Vec<ValidatedFilter>, MetricQueryError> {
     let mut out = Vec::with_capacity(filters.len());
     for f in filters {
         let op = parse_filter_op(f.op, f.index)?;
-        let datatype = dataset.fields[f.field_index].datatype;
+        let datatype = model
+            .datasets
+            .get(f.field_ref.dataset_index)
+            .and_then(|ds| ds.fields.get(f.field_ref.field_index))
+            .map(|field| field.datatype)
+            .ok_or_else(|| {
+                invalid(
+                    Some(format!("filters[{}].field", f.index)),
+                    "resolved filter field index out of bounds",
+                    json!({"reason": "invalid_model"}),
+                )
+            })?;
+        let field_ref = f.field_ref.clone();
         if datatype == DataType::Timestamp {
             return Err(invalid(
                 Some(format!("filters[{}]", f.index)),
@@ -445,7 +452,7 @@ fn validate_filters_values(
         }
         let value = validate_filter_value(datatype, op, f.value, f.index)?;
         out.push(ValidatedFilter {
-            field_index: f.field_index,
+            field_ref,
             op,
             value,
         });
@@ -467,18 +474,31 @@ fn parse_sort_descending(value: Option<&Value>, index: usize) -> Result<bool, Me
     }
 }
 
-/// 校验 sort.by 属于本次已请求列、order 合法且不重复；
-/// 当 by 命中当前数据集 exposed=false 字段但不在请求列中时优先报 FIELD_NOT_EXPOSED（防探测敏感列排序）。
+/// 判断字符串是否为模型某数据集中 `exposed=false` 字段的两段限定引用。
+fn is_hidden_qualified_field(model: &ModelFile, by: &str) -> bool {
+    let parts: Vec<&str> = by.split('.').collect();
+    if parts.len() != 2 || parts[0].is_empty() || parts[1].is_empty() {
+        return false;
+    }
+    model
+        .datasets
+        .iter()
+        .find(|ds| ds.name == parts[0])
+        .is_some_and(|ds| ds.fields.iter().any(|f| f.name == parts[1] && !f.exposed))
+}
+
+/// 校验 sort.by 属于本次已请求列、order 合法且不重复（支持维表限定维度字符串与维表隐藏字段探测）。
 fn validate_sort_items(
     map: &Map<String, Value>,
+    model: &ModelFile,
     dataset: &DatasetDef,
     resolved: &ResolvedNames<'_>,
 ) -> Result<Vec<ValidatedSort>, MetricQueryError> {
     let dims_len = resolved.dimensions.len();
     let mut positions: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
-    for (i, &field_idx) in resolved.dimensions.iter().enumerate() {
-        positions.insert(dataset.fields[field_idx].name.clone(), i + 1);
+    for (i, fref) in resolved.dimensions.iter().enumerate() {
+        positions.insert(fref.raw.clone(), i + 1);
     }
     for (i, &metric_idx) in resolved.metrics.iter().enumerate() {
         positions.insert(dataset.metrics[metric_idx].name.clone(), dims_len + i + 1);
@@ -508,7 +528,9 @@ fn validate_sort_items(
             let position = match positions.get(by) {
                 Some(&pos) => pos,
                 None => {
-                    if dataset.fields.iter().any(|f| f.name == by && !f.exposed) {
+                    if dataset.fields.iter().any(|f| f.name == by && !f.exposed)
+                        || is_hidden_qualified_field(model, by)
+                    {
                         return Err(MetricQueryError::field_not_exposed(by_path, by));
                     }
                     return Err(invalid(
@@ -530,6 +552,7 @@ fn validate_sort_items(
 /// 阶段 4 后半：先查维度与指标同名输出列冲突，再查 sort 规则，最后核对 limit 范围 1..=trust.max_limit。
 /// 返回排序键对应的 1-based 最外层输出列位置，供编译器生成纯整数 ORDER BY。
 fn validate_sort_and_limit(
+    model: &ModelFile,
     dataset: &DatasetDef,
     resolved: &ResolvedNames<'_>,
     map: &Map<String, Value>,
@@ -540,7 +563,7 @@ fn validate_sort_and_limit(
     let dim_names: BTreeSet<&str> = resolved
         .dimensions
         .iter()
-        .map(|&idx| dataset.fields[idx].name.as_str())
+        .map(|fref| fref.raw.as_str())
         .collect();
     for (j, &metric_idx) in resolved.metrics.iter().enumerate() {
         let metric_name = dataset.metrics[metric_idx].name.as_str();
@@ -553,7 +576,7 @@ fn validate_sort_and_limit(
         }
     }
 
-    let sort = validate_sort_items(map, dataset, resolved)?;
+    let sort = validate_sort_items(map, model, dataset, resolved)?;
     let effective_limit = limit.unwrap_or(default_limit);
     if effective_limit < 1 || effective_limit > max_limit {
         return Err(invalid(
@@ -593,7 +616,7 @@ fn check_count_guardrails(map: &Map<String, Value>) -> Result<(), MetricQueryErr
     Ok(())
 }
 
-/// 按 FR-014 固定顺序执行完整入参校验：结构/未知键 → 数组形状 → 名称与开放权限 → 过滤值/sort/limit 值域。
+/// 按固定 A～E 顺序执行完整入参校验：结构与数量护栏 → 名称与字段引用权限 → 路径关系与维表 policy → 值域/sort/limit → 时间护栏。
 pub(crate) fn validate_query_params(
     model: &ModelFile,
     request: &Value,
@@ -605,12 +628,55 @@ pub(crate) fn validate_query_params(
             json!({"reason": "invalid_model"}),
         )
     })?;
+    // 步骤 A：结构/未知键 -> 5/4 数量护栏 -> 数组形状 -> metrics 名称解析（stage3 开头）。
     let map = stage1_validate_structure(request)?;
     check_count_guardrails(map)?;
     let shapes = stage2_validate_shapes(map)?;
-    let resolved = stage3_resolve_names(dataset, map, &shapes)?;
-    let filters = validate_filters_values(dataset, &resolved.filters)?;
+    // 步骤 B（在 stage3 内按 metrics -> dimensions -> filters 字段引用顺序解析名称与权限）。
+    let resolved = stage3_resolve_names(model, map, &shapes)?;
+
+    // 步骤 C：收集维度与过滤字段涉及的非主表维表集合，解析一跳关系并前置拒绝维表非空 policy。
+    let mut required_dims = std::collections::BTreeSet::new();
+    for fref in resolved
+        .dimensions
+        .iter()
+        .chain(resolved.filters.iter().map(|f| &f.field_ref))
+    {
+        if fref.dataset_index != 0
+            && let Some(ds) = model.datasets.get(fref.dataset_index)
+        {
+            required_dims.insert(ds.name.clone());
+        }
+    }
+    let join_specs = if required_dims.is_empty() {
+        Vec::new()
+    } else {
+        if dataset.primary_key.is_empty() {
+            return Err(invalid(
+                Some("dataset".to_string()),
+                "primary key must be non-empty for dimension deduplication",
+                json!({"reason": "invalid_model_primary_key"}),
+            ));
+        }
+        super::join::resolve_join_specs(model, &required_dims)?
+    };
+    for spec in &join_specs {
+        if let Some(list) = model
+            .policy
+            .as_ref()
+            .and_then(|p| p.dataset_filters.get(&spec.dataset_name))
+            && !list.is_empty()
+        {
+            return Err(MetricQueryError::policy_on_dimension_unsupported(
+                &spec.dataset_name,
+            ));
+        }
+    }
+
+    // 步骤 D：过滤值矩阵 -> 列冲突 -> sort 规则 -> limit 值域（保持 02 原有相对顺序）。
+    let filters = validate_filters_values(model, &resolved.filters)?;
     let (sort, limit) = validate_sort_and_limit(
+        model,
         dataset,
         &resolved,
         map,
@@ -619,6 +685,7 @@ pub(crate) fn validate_query_params(
         shapes.limit,
     )?;
 
+    // 步骤 E：03 时间与时间轴护栏。
     let time_window = super::time::resolve_time_window(model, dataset, map, &resolved.metrics)?;
     Ok(ValidatedQuery {
         dimensions: resolved.dimensions,
@@ -627,6 +694,7 @@ pub(crate) fn validate_query_params(
         sort,
         limit,
         time_window,
+        join_specs,
     })
 }
 

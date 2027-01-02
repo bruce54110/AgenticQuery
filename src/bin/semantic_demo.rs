@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -26,6 +27,9 @@ struct DemoArgs {
     /// 查询参数：以 `{` 开头视为 JSON 字符串，否则视为查询 JSON 文件路径。
     #[arg(long)]
     query: String,
+    /// 维表 CSV 映射（可重复传入）：<维表逻辑数据集名>=<CSV文件路径>。
+    #[arg(long = "dim-csv", value_name = "DATASET=PATH")]
+    dim_csv: Vec<String>,
 }
 
 /// 命令行边界内部错误载体（由适配层统一转换为对外 JSON 输出结构）。
@@ -56,7 +60,7 @@ impl From<ModelSpecError> for CliFailure {
 }
 
 impl From<agentic_query::semantic::metric_query::MetricQueryError> for CliFailure {
-    /// 从指标查询领域错误透传 9 个稳定错误码之一与详情对象。
+    /// 从指标查询领域错误透传 13 个稳定错误码之一与详情对象。
     fn from(err: agentic_query::semantic::metric_query::MetricQueryError) -> Self {
         Self {
             code: err.code_str().to_string(),
@@ -113,10 +117,65 @@ fn parse_query_arg(query_arg: &str) -> Result<Value, CliFailure> {
     })
 }
 
-/// 按固定流水线执行演示流程：模型 → 查询 JSON → 内存库与 CSV → 统一指标查询入口。
+/// 解析并校验 `--dim-csv` 原始字符串列表为按维表逻辑名升序排序的 `(维表下标, CSV路径)` 列表。
+///
+/// 只按第一个 `=` 切分，保证文件路径含 `=` 时完整保留；在任何 CSV 文件读取前完成格式/重复/归属校验。
+fn parse_dim_csv_bindings(
+    raw_list: &[String],
+    model: &ModelFile,
+) -> Result<Vec<(usize, PathBuf)>, CliFailure> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut parsed: Vec<(usize, String, PathBuf)> = Vec::with_capacity(raw_list.len());
+    for raw in raw_list {
+        let Some((key, path_str)) = raw.split_once('=') else {
+            return Err(CliFailure {
+                code: "E_INVALID_QUERY".to_string(),
+                message: format!("invalid --dim-csv '{raw}', expected DATASET=PATH"),
+                details: serde_json::json!({"reason": "dim_csv_invalid_format"}),
+            });
+        };
+        if key.is_empty() || key.trim() != key || path_str.is_empty() {
+            return Err(CliFailure {
+                code: "E_INVALID_QUERY".to_string(),
+                message: "invalid --dim-csv format, expected non-empty DATASET=PATH without key whitespace".to_string(),
+                details: serde_json::json!({"reason": "dim_csv_invalid_format"}),
+            });
+        }
+        if !seen.insert(key) {
+            return Err(CliFailure {
+                code: "E_INVALID_QUERY".to_string(),
+                message: format!("duplicate --dim-csv key '{key}'"),
+                details: serde_json::json!({"reason": "dim_csv_invalid_format", "dataset": key}),
+            });
+        }
+        let ds_idx = model
+            .datasets
+            .iter()
+            .position(|ds| ds.name == key)
+            .filter(|i| *i != 0);
+        let Some(idx) = ds_idx else {
+            return Err(CliFailure {
+                code: "E_INVALID_QUERY".to_string(),
+                message: format!(
+                    "--dim-csv dataset '{key}' must be a declared non-main dimension dataset"
+                ),
+                details: serde_json::json!({"reason": "unknown_demo_dataset", "dataset": key}),
+            });
+        };
+        parsed.push((idx, key.to_string(), PathBuf::from(path_str)));
+    }
+    parsed.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(parsed
+        .into_iter()
+        .map(|(idx, _, path)| (idx, path))
+        .collect())
+}
+
+/// 按固定流水线执行：模型 → 查询 JSON → --dim-csv 校验 → 主表 CSV → 维表 CSV（按名升序） → 统一查询入口。
 fn run(args: DemoArgs) -> Result<MetricQueryResult, CliFailure> {
     let model = load_model_from_path(&args.model)?;
     let query_json = parse_query_arg(&args.query)?;
+    let dim_bindings = parse_dim_csv_bindings(&args.dim_csv, &model)?;
 
     let conn = duckdb::Connection::open_in_memory().map_err(|e| CliFailure {
         code: "QUERY_EXECUTION_FAILED".to_string(),
@@ -136,6 +195,9 @@ fn run(args: DemoArgs) -> Result<MetricQueryResult, CliFailure> {
         details: json!({}),
     })?;
     load_csv_dataset(&conn, dataset, &args.csv).map_err(CliFailure::from)?;
+    for (ds_idx, path) in &dim_bindings {
+        load_csv_dataset(&conn, &model.datasets[*ds_idx], path).map_err(CliFailure::from)?;
+    }
     execute_metric_query(&conn, &model, &query_json).map_err(CliFailure::from)
 }
 
@@ -154,9 +216,8 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(err) => {
-                println!(
-                    "{{\"code\":\"E_INVALID_QUERY\",\"message\":\"result serialization failed: {err}\",\"details\":{{}},\"retryable\":false}}"
-                );
+                let fb = serde_json::json!({"code":"E_INVALID_QUERY","message":format!("result serialization failed: {err}"),"details":{},"retryable":false});
+                println!("{fb}");
                 ExitCode::from(2)
             }
         },

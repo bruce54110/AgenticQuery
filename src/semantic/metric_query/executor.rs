@@ -56,7 +56,7 @@ fn metric_value_to_json(v: ValueRef<'_>) -> Value {
 ///
 /// # Errors
 ///
-/// - 与 `compile_metric_query` 相同的全部前置校验错误（含 02 参数错误码与 5 个时间口径错误码）。
+/// - 与 `compile_metric_query` 相同的全部前置校验错误（含参数权限码、5 个时间口径码与 4 个关联路径/权限码）。
 /// - `QueryExecutionFailed`（`QUERY_EXECUTION_FAILED`）：底层 `prepare` 或执行失败，原始 `duckdb::Error` 可通过 `Error::source()` 获取。
 pub fn execute_metric_query(
     conn: &duckdb::Connection,

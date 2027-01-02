@@ -94,7 +94,7 @@ pub(crate) fn build_applied(model: &ModelFile, validated: &ValidatedQuery) -> Ap
     let dimensions: Vec<String> = validated
         .dimensions
         .iter()
-        .filter_map(|&idx| dataset.fields.get(idx).map(|f| f.name.clone()))
+        .map(|fref| fref.raw.clone())
         .collect();
     let time = validated.time_window.as_ref().map(|w| AppliedTime {
         start_date: w.start_date.clone(),

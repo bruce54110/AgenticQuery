@@ -3,6 +3,8 @@ mod compiler;
 mod csv_load;
 mod error;
 mod executor;
+mod join;
+mod join_sql;
 mod request;
 mod time;
 

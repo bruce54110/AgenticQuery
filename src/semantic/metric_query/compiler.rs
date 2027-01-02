@@ -25,14 +25,16 @@ pub struct CompiledMetricQuery {
     pub columns: Vec<String>,
 }
 
-struct SqlFragment {
-    sql: String,
-    params: Vec<BoundValue>,
+pub(crate) struct SqlFragment {
+    /// SQL 文本片段。
+    pub sql: String,
+    /// 该片段内 `?` 按顺序对应的绑定参数。
+    pub params: Vec<BoundValue>,
 }
 
 impl SqlFragment {
     /// 创建零绑定参数的纯 SQL 文本片段（运算符、括号、关键字或安全转义后的标识符）。
-    fn raw(sql: impl Into<String>) -> Self {
+    pub(crate) fn raw(sql: impl Into<String>) -> Self {
         Self {
             sql: sql.into(),
             params: Vec::new(),
@@ -40,7 +42,7 @@ impl SqlFragment {
     }
 
     /// 创建单个 ? 占位符片段，并立即把对应值放入参数列表。
-    fn param(param: BoundValue) -> Self {
+    pub(crate) fn param(param: BoundValue) -> Self {
         Self {
             sql: "?".to_string(),
             params: vec![param],
@@ -48,20 +50,20 @@ impl SqlFragment {
     }
 
     /// 把另一个片段接在当前片段尾部：SQL 拼接与参数 extend 同步发生，保证顺序不脱节。
-    fn push(&mut self, other: SqlFragment) {
+    pub(crate) fn push(&mut self, other: SqlFragment) {
         self.sql.push_str(&other.sql);
         self.params.extend(other.params);
     }
 
     /// 给片段的 SQL 外层包一层圆括号（参数不变），保证字段展开或嵌套运算优先级不被破坏。
-    fn wrapped(mut self) -> Self {
+    pub(crate) fn wrapped(mut self) -> Self {
         self.sql = format!("({})", self.sql);
         self
     }
 }
 
 /// 用指定分隔符连接多个非空片段，严格按片段输入顺序累加 SQL 文本与参数。
-fn join_fragments(parts: Vec<SqlFragment>, separator: &str) -> SqlFragment {
+pub(crate) fn join_fragments(parts: Vec<SqlFragment>, separator: &str) -> SqlFragment {
     let mut out = SqlFragment::raw(String::new());
     let mut first = true;
     for part in parts {
@@ -119,21 +121,25 @@ fn invalid_source_error() -> MetricQueryError {
     )
 }
 
-struct FieldAstCache<'a> {
-    dataset: &'a DatasetDef,
-    exprs: BTreeMap<usize, Expr>,
+pub(crate) struct FieldAstCache<'m> {
+    /// 主事实数据集（`datasets[0]`）的只读引用，供非维表直接路径使用。
+    pub dataset: &'m DatasetDef,
+    /// 完整模型引用，供多数据集字段标量 AST 解析使用。
+    pub model: &'m ModelFile,
+    exprs: BTreeMap<(usize, usize), Expr>,
 }
 
-impl<'a> FieldAstCache<'a> {
-    /// 为单次编译创建字段标量 AST 缓存，避免同一字段被多个指标引用时重复解析。
-    fn new(dataset: &'a DatasetDef) -> Self {
+impl<'m> FieldAstCache<'m> {
+    /// 为单次编译创建字段标量 AST 缓存（键为 `(dataset_index, field_index)`）。
+    pub(crate) fn new(dataset: &'m DatasetDef, model: &'m ModelFile) -> Self {
         Self {
             dataset,
+            model,
             exprs: BTreeMap::new(),
         }
     }
 
-    /// 在当前数据集字段列表中按名称精确查找下标（防御手工构造模型时未声明字段名）。
+    /// 在主事实数据集字段列表中按名称精确查找下标（供模型内部过滤片段解析字段名）。
     fn field_index(&self, name: &str) -> Result<usize, MetricQueryError> {
         self.dataset
             .fields
@@ -148,19 +154,27 @@ impl<'a> FieldAstCache<'a> {
             })
     }
 
-    /// 取字段标量 AST：优先读缓存，未命中时用 01 parse_expression(FieldScalar) 解析并写入缓存；
-    /// 字段标量 AST 只含 Physical 列，不会递归展开逻辑字段，因此不存在循环引用。
-    fn field_expr(&mut self, index: usize) -> Result<Expr, MetricQueryError> {
-        if let Some(expr) = self.exprs.get(&index) {
+    /// 取指定数据集字段的标量 AST：命中缓存返回克隆，未命中用 01 `FieldScalar` 解析后缓存。
+    pub(crate) fn field_expr(
+        &mut self,
+        dataset_index: usize,
+        field_index: usize,
+    ) -> Result<Expr, MetricQueryError> {
+        if let Some(expr) = self.exprs.get(&(dataset_index, field_index)) {
             return Ok(expr.clone());
         }
-        let field = self.dataset.fields.get(index).ok_or_else(|| {
-            MetricQueryError::invalid_query(
-                Some("dataset".to_string()),
-                "field index out of bounds",
-                serde_json::json!({"reason": "invalid_model"}),
-            )
-        })?;
+        let field = self
+            .model
+            .datasets
+            .get(dataset_index)
+            .and_then(|ds| ds.fields.get(field_index))
+            .ok_or_else(|| {
+                MetricQueryError::invalid_query(
+                    Some("dataset".to_string()),
+                    "field index out of bounds",
+                    serde_json::json!({"reason": "invalid_model"}),
+                )
+            })?;
         let parsed =
             parse_expression(&field.expression, ExpressionKind::FieldScalar).map_err(|e| {
                 MetricQueryError::invalid_query(
@@ -169,14 +183,55 @@ impl<'a> FieldAstCache<'a> {
                     serde_json::json!({"reason": "invalid_model_expression"}),
                 )
             })?;
-        self.exprs.insert(index, parsed.root.clone());
+        self.exprs
+            .insert((dataset_index, field_index), parsed.root.clone());
         Ok(parsed.root)
     }
 
-    /// 把指定字段的标量表达式编译为括号包裹的 SQL 片段，用于维度投影或过滤左操作数展开。
-    fn field_sql(&mut self, index: usize) -> Result<SqlFragment, MetricQueryError> {
-        let expr = self.field_expr(index)?;
-        Ok(compile_expr(&expr, self)?.wrapped())
+    /// 把指定数据集字段的标量表达式编译为括号包裹片段，物理列可带表别名前缀。
+    pub(crate) fn field_sql(
+        &mut self,
+        dataset_index: usize,
+        field_index: usize,
+        physical_prefix: Option<&str>,
+    ) -> Result<SqlFragment, MetricQueryError> {
+        let expr = self.field_expr(dataset_index, field_index)?;
+        let ctx = ColumnContext {
+            logical_dataset_index: dataset_index,
+            mode: ColumnRefMode::SourceColumns { physical_prefix },
+        };
+        Ok(compile_expr(&expr, self, ctx)?.wrapped())
+    }
+}
+
+/// AST 编译时物理列与逻辑列的引用解析模式（`Copy` 值语义，递归传递无需重借用）。
+#[derive(Clone, Copy)]
+pub(crate) enum ColumnRefMode<'p> {
+    /// 在源表/关联行作用域编译：`Logical` 展开为字段标量，`Physical` 按需加表别名前缀。
+    SourceColumns {
+        /// 物理列所属表别名前缀（`None` 表示不加前缀，用于非 JOIN 直接路径与内层单子查询）。
+        physical_prefix: Option<&'p str>,
+    },
+    /// 在去重子查询外层编译指标：列引用直接映射到去重后输出列别名。
+    Stage1Columns,
+}
+
+/// `compile_expr` 的纯值上下文（只含可复制字段，按值传递）。
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnContext<'p> {
+    /// `Logical` 字段引用所属数据集在 `model.datasets` 中的下标（主表指标为 0）。
+    pub logical_dataset_index: usize,
+    /// 当前列解析模式。
+    pub mode: ColumnRefMode<'p>,
+}
+
+/// 构造主事实指标/字段在非维表直接路径上的默认编译上下文（不加表别名前缀，保持 03 SQL 不变）。
+pub(crate) fn main_default_context() -> ColumnContext<'static> {
+    ColumnContext {
+        logical_dataset_index: 0,
+        mode: ColumnRefMode::SourceColumns {
+            physical_prefix: None,
+        },
     }
 }
 
@@ -263,7 +318,8 @@ fn compile_in_list(
     inner: &Expr,
     items: &[Expr],
     negated: bool,
-    fields: &mut FieldAstCache<'_>,
+    cache: &mut FieldAstCache<'_>,
+    ctx: ColumnContext<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
     if items.is_empty() {
         return Err(MetricQueryError::invalid_query(
@@ -272,10 +328,10 @@ fn compile_in_list(
             serde_json::json!({"reason": "empty_in_list"}),
         ));
     }
-    let lhs = compile_expr(inner, fields)?;
+    let lhs = compile_expr(inner, cache, ctx)?;
     let parts: Vec<SqlFragment> = items
         .iter()
-        .map(|item| compile_expr(item, fields))
+        .map(|item| compile_expr(item, cache, ctx))
         .collect::<Result<_, _>>()?;
     let list = join_fragments(parts, ", ");
     let mut out = lhs;
@@ -293,18 +349,19 @@ fn compile_in_list(
 fn compile_case_when(
     arms: &[(Expr, Expr)],
     else_expr: &Option<Box<Expr>>,
-    fields: &mut FieldAstCache<'_>,
+    cache: &mut FieldAstCache<'_>,
+    ctx: ColumnContext<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
     let mut frag = SqlFragment::raw("CASE");
     for (cond, val) in arms {
         frag.push(SqlFragment::raw(" WHEN "));
-        frag.push(compile_expr(cond, fields)?);
+        frag.push(compile_expr(cond, cache, ctx)?);
         frag.push(SqlFragment::raw(" THEN "));
-        frag.push(compile_expr(val, fields)?);
+        frag.push(compile_expr(val, cache, ctx)?);
     }
     if let Some(default_val) = else_expr {
         frag.push(SqlFragment::raw(" ELSE "));
-        frag.push(compile_expr(default_val, fields)?);
+        frag.push(compile_expr(default_val, cache, ctx)?);
     }
     frag.push(SqlFragment::raw(" END"));
     Ok(frag.wrapped())
@@ -315,10 +372,11 @@ fn compile_call_pair(
     name: &str,
     a: &Expr,
     b: &Expr,
-    fields: &mut FieldAstCache<'_>,
+    cache: &mut FieldAstCache<'_>,
+    ctx: ColumnContext<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
-    let fa = compile_expr(a, fields)?;
-    let fb = compile_expr(b, fields)?;
+    let fa = compile_expr(a, cache, ctx)?;
+    let fb = compile_expr(b, cache, ctx)?;
     let mut frag = SqlFragment::raw(format!("{name}("));
     frag.push(fa);
     frag.push(SqlFragment::raw(", "));
@@ -334,7 +392,8 @@ fn compile_agg_node(
     arg: &Option<Box<Expr>>,
     distinct: bool,
     filter: &Option<Box<Expr>>,
-    fields: &mut FieldAstCache<'_>,
+    cache: &mut FieldAstCache<'_>,
+    ctx: ColumnContext<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
     if arg.is_none() && func != AggFunc::Count {
         return Err(MetricQueryError::invalid_query(
@@ -357,13 +416,13 @@ fn compile_agg_node(
             if distinct {
                 frag.push(SqlFragment::raw("DISTINCT "));
             }
-            frag.push(compile_expr(a, fields)?);
+            frag.push(compile_expr(a, cache, ctx)?);
         }
     }
     frag.push(SqlFragment::raw(")"));
     if let Some(cond) = filter {
         frag.push(SqlFragment::raw(" FILTER (WHERE "));
-        frag.push(compile_expr(cond, fields)?);
+        frag.push(compile_expr(cond, cache, ctx)?);
         frag.push(SqlFragment::raw(")"));
     }
     Ok(frag.wrapped())
@@ -371,37 +430,84 @@ fn compile_agg_node(
 
 /// 递归遍历 01 受限表达式 AST 生成参数化 SQL 片段；
 /// 只有编译器根据枚举生成的运算符/函数名进入 SQL 文本，所有字符串/数值/布尔常量一律参数化。
-fn compile_expr(
-    expr: &Expr,
-    fields: &mut FieldAstCache<'_>,
+/// 编译列引用节点：按 `ColumnRefMode` 选择物理列前缀、展开主表字段标量或映射去重后列别名。
+fn compile_column_node(
+    name: &str,
+    namespace: ColumnNamespace,
+    cache: &mut FieldAstCache<'_>,
+    ctx: ColumnContext<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
-    match expr {
-        Expr::Column { name, namespace } => match namespace {
-            ColumnNamespace::Physical => Ok(SqlFragment::raw(quote_ident(name)?)),
+    match ctx.mode {
+        ColumnRefMode::SourceColumns { physical_prefix } => match namespace {
+            ColumnNamespace::Physical => match physical_prefix {
+                Some(p) => Ok(SqlFragment::raw(format!(
+                    "{}.{}",
+                    quote_ident(p)?,
+                    quote_ident(name)?
+                ))),
+                None => Ok(SqlFragment::raw(quote_ident(name)?)),
+            },
             ColumnNamespace::Logical => {
-                let idx = fields.field_index(name)?;
-                fields.field_sql(idx)
+                let ds = cache
+                    .model
+                    .datasets
+                    .get(ctx.logical_dataset_index)
+                    .ok_or_else(|| {
+                        MetricQueryError::invalid_query(
+                            Some("dataset".to_string()),
+                            "logical dataset index out of bounds",
+                            serde_json::json!({"reason": "invalid_model"}),
+                        )
+                    })?;
+                let idx = ds
+                    .fields
+                    .iter()
+                    .position(|f| f.name.as_str() == name)
+                    .ok_or_else(|| {
+                        MetricQueryError::name_not_found(
+                            None,
+                            format!("unknown field '{name}' in target dataset"),
+                            serde_json::json!({"field": name}),
+                        )
+                    })?;
+                cache.field_sql(ctx.logical_dataset_index, idx, physical_prefix)
             }
         },
+        ColumnRefMode::Stage1Columns => match namespace {
+            ColumnNamespace::Logical => Ok(SqlFragment::raw(quote_ident(name)?)),
+            ColumnNamespace::Physical => {
+                Ok(SqlFragment::raw(quote_ident(&format!("__src_{name}"))?))
+            }
+        },
+    }
+}
+
+pub(crate) fn compile_expr(
+    expr: &Expr,
+    cache: &mut FieldAstCache<'_>,
+    ctx: ColumnContext<'_>,
+) -> Result<SqlFragment, MetricQueryError> {
+    match expr {
+        Expr::Column { name, namespace } => compile_column_node(name, *namespace, cache, ctx),
         Expr::Number { raw } => Ok(SqlFragment::param(number_literal_to_param(raw)?)),
         Expr::Text(s) => Ok(SqlFragment::param(BoundValue::Text(s.clone()))),
         Expr::Bool(b) => Ok(SqlFragment::param(BoundValue::Bool(*b))),
         Expr::Null => Ok(SqlFragment::raw("NULL")),
         Expr::UnaryNeg(child) => {
-            let inner = compile_expr(child, fields)?.wrapped();
+            let inner = compile_expr(child, cache, ctx)?.wrapped();
             let mut prefix = SqlFragment::raw("-");
             prefix.push(inner);
             Ok(prefix.wrapped())
         }
         Expr::Not(child) => {
-            let inner = compile_expr(child, fields)?;
+            let inner = compile_expr(child, cache, ctx)?;
             let mut frag = SqlFragment::raw("NOT ");
             frag.push(inner);
             Ok(frag.wrapped())
         }
         Expr::Binary { op, left, right } => {
-            let l = compile_expr(left, fields)?;
-            let r = compile_expr(right, fields)?;
+            let l = compile_expr(left, cache, ctx)?;
+            let r = compile_expr(right, cache, ctx)?;
             let mut frag = SqlFragment::raw(String::new());
             frag.push(l);
             frag.push(SqlFragment::raw(format!(" {} ", binary_op_sql(*op))));
@@ -412,12 +518,12 @@ fn compile_expr(
             expr: inner,
             items,
             negated,
-        } => compile_in_list(inner, items, *negated, fields),
+        } => compile_in_list(inner, items, *negated, cache, ctx),
         Expr::IsNull {
             expr: inner,
             negated,
         } => {
-            let lhs = compile_expr(inner, fields)?;
+            let lhs = compile_expr(inner, cache, ctx)?;
             let mut out = lhs;
             out.push(SqlFragment::raw(if *negated {
                 " IS NOT NULL"
@@ -426,21 +532,21 @@ fn compile_expr(
             }));
             Ok(out.wrapped())
         }
-        Expr::CaseWhen { arms, else_expr } => compile_case_when(arms, else_expr, fields),
-        Expr::Coalesce(a, b) => compile_call_pair("COALESCE", a, b, fields),
-        Expr::NullIf(a, b) => compile_call_pair("NULLIF", a, b, fields),
+        Expr::CaseWhen { arms, else_expr } => compile_case_when(arms, else_expr, cache, ctx),
+        Expr::Coalesce(a, b) => compile_call_pair("COALESCE", a, b, cache, ctx),
+        Expr::NullIf(a, b) => compile_call_pair("NULLIF", a, b, cache, ctx),
         Expr::Agg {
             func,
             arg,
             distinct,
             filter,
-        } => compile_agg_node(*func, arg, *distinct, filter, fields),
+        } => compile_agg_node(*func, arg, *distinct, filter, cache, ctx),
     }
 }
 
 /// 用公共左操作数片段（已展开的字段表达式）生成单个过滤条件片段：
 /// 比较/in 绑定对应个数的参数，is_null 直接生成 IS NULL 不消耗参数。请求过滤与模型过滤共用本函数。
-fn filter_fragment(
+pub(crate) fn filter_fragment(
     lhs: SqlFragment,
     op: FilterOpKind,
     value: &Value,
@@ -507,7 +613,7 @@ fn model_filter_fragment(
     fields: &mut FieldAstCache<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
     let idx = fields.field_index(&param.field)?;
-    let lhs = fields.field_sql(idx)?;
+    let lhs = fields.field_sql(0, idx, None)?;
     filter_fragment(lhs, param.op, &param.value)
 }
 
@@ -520,9 +626,10 @@ fn build_select_fragment(
     let mut columns = Vec::with_capacity(validated.dimensions.len() + validated.metrics.len());
     let mut projections = Vec::with_capacity(validated.dimensions.len() + validated.metrics.len());
 
-    for &field_idx in &validated.dimensions {
+    for fref in &validated.dimensions {
+        let field_idx = fref.field_index;
         let field: &FieldDef = &fields.dataset.fields[field_idx];
-        let lhs = fields.field_sql(field_idx)?;
+        let lhs = fields.field_sql(0, field_idx, None)?;
         columns.push(field.name.clone());
         projections.push(projection_fragment(lhs, &field.name)?);
     }
@@ -541,7 +648,7 @@ fn build_select_fragment(
                     serde_json::json!({"reason": "invalid_model_expression"}),
                 )
             })?;
-        let agg_frag = compile_expr(&parsed.root, fields)?.wrapped();
+        let agg_frag = compile_expr(&parsed.root, fields, main_default_context())?.wrapped();
         columns.push(metric.name.clone());
         projections.push(projection_fragment(agg_frag, &metric.name)?);
     }
@@ -560,7 +667,7 @@ fn projection_fragment(expr: SqlFragment, alias: &str) -> Result<SqlFragment, Me
 
 /// 生成最内层源表子查询 FROM (SELECT * FROM <source> [WHERE 模型强制过滤]) AS base：
 /// trust.fixed_filters 与 policy.dataset_filters[当前主事实名] 统一并列 AND，置于最内层使请求过滤无法绕过。
-fn build_from_fragment(
+pub(crate) fn build_from_fragment(
     model: &ModelFile,
     validated: &super::request::ValidatedQuery,
     fields: &mut FieldAstCache<'_>,
@@ -600,12 +707,12 @@ fn time_filter_fragment(
     w: &super::time::TimeWindow,
     fields: &mut FieldAstCache<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
-    let mut start_part = fields.field_sql(w.time_field_index)?;
+    let mut start_part = fields.field_sql(0, w.time_field_index, None)?;
     start_part.push(SqlFragment::raw(" >= CAST("));
     start_part.push(SqlFragment::param(BoundValue::Text(w.start_bound.clone())));
     start_part.push(SqlFragment::raw(" AS TIMESTAMP)"));
 
-    let mut end_part = fields.field_sql(w.time_field_index)?;
+    let mut end_part = fields.field_sql(0, w.time_field_index, None)?;
     end_part.push(SqlFragment::raw(" < CAST("));
     end_part.push(SqlFragment::param(BoundValue::Text(
         w.end_exclusive_bound.clone(),
@@ -622,7 +729,7 @@ fn build_where_fragment(
 ) -> Result<SqlFragment, MetricQueryError> {
     let mut parts = Vec::with_capacity(validated.filters.len());
     for filter in &validated.filters {
-        let lhs = fields.field_sql(filter.field_index)?;
+        let lhs = fields.field_sql(0, filter.field_ref.field_index, None)?;
         parts.push(filter_fragment(lhs, filter.op, &filter.value)?);
     }
     if parts.is_empty() {
@@ -634,7 +741,7 @@ fn build_where_fragment(
 }
 
 /// 按外层请求维度数量生成 GROUP BY 1, 2, ... 位置分组；无维度时不加 GROUP BY（单行总计）。
-fn build_group_fragment(validated: &ValidatedQuery) -> SqlFragment {
+pub(crate) fn build_group_fragment(validated: &ValidatedQuery) -> SqlFragment {
     if validated.dimensions.is_empty() {
         return SqlFragment::raw("");
     }
@@ -646,7 +753,7 @@ fn build_group_fragment(validated: &ValidatedQuery) -> SqlFragment {
 
 /// 生成确定性 ORDER BY 子句：显式 sort 键按 1-based 位置与方向排列并带 NULLS LAST，
 /// 随后追加未显式排序的维度为 ASC NULLS LAST；sort 为空但有维度时按维度升序，保证同值顺序 100% 可复现。
-fn build_order_fragment(validated: &ValidatedQuery) -> SqlFragment {
+pub(crate) fn build_order_fragment(validated: &ValidatedQuery) -> SqlFragment {
     let mut positions: Vec<String> = Vec::new();
     let mut used_dims = BTreeSet::new();
     for key in &validated.sort {
@@ -677,7 +784,8 @@ fn build_order_fragment(validated: &ValidatedQuery) -> SqlFragment {
 ///
 /// # Errors
 ///
-/// - `E_INVALID_QUERY`、`E_NAME_NOT_FOUND`、`FIELD_NOT_EXPOSED`：02 参数、名称与开放权限错误。
+/// - `E_INVALID_QUERY`、`E_NAME_NOT_FOUND`、`FIELD_NOT_EXPOSED`：参数、名称与开放权限错误。
+/// - `E_NO_PATH`、`AMBIGUOUS_PATH`、`UNSUPPORTED_RELATION`、`POLICY_UNSUPPORTED`：一跳关联路径、基数/键列与维表行权限限制错误。
 /// - `TIME_RANGE_INVALID`、`TIME_RANGE_REQUIRED`、`TIME_RANGE_EXCEEDS_LIMIT`、`TIME_FIELD_AMBIGUOUS`、`TIME_FIELD_REQUIRED`：时间窗与时间轴口径错误。
 pub fn compile_metric_query(
     model: &ModelFile,
@@ -692,6 +800,9 @@ pub(crate) fn compile_validated(
     model: &ModelFile,
     validated: &ValidatedQuery,
 ) -> Result<CompiledMetricQuery, MetricQueryError> {
+    if !validated.join_specs.is_empty() {
+        return super::join_sql::build_dedup_validated(model, validated);
+    }
     let dataset = model.datasets.first().ok_or_else(|| {
         MetricQueryError::invalid_query(
             Some("dataset".to_string()),
@@ -699,7 +810,7 @@ pub(crate) fn compile_validated(
             serde_json::json!({"reason": "invalid_model"}),
         )
     })?;
-    let mut fields = FieldAstCache::new(dataset);
+    let mut fields = FieldAstCache::new(dataset, model);
 
     let (select_frag, columns) = build_select_fragment(validated, &mut fields)?;
     let from_frag = build_from_fragment(model, validated, &mut fields)?;
@@ -762,8 +873,16 @@ mod tests {
             time_field: None,
             metrics: Vec::new(),
         };
-        let mut cache = FieldAstCache::new(&dataset);
-        let frag = compile_expr(&parsed.root, &mut cache).unwrap();
+        let model_ref = crate::semantic::ModelFile {
+            name: "m".into(),
+            description: String::new(),
+            datasets: vec![dataset.clone()],
+            relationships: Vec::new(),
+            trust: Default::default(),
+            policy: None,
+        };
+        let mut cache = FieldAstCache::new(&dataset, &model_ref);
+        let frag = compile_expr(&parsed.root, &mut cache, main_default_context()).unwrap();
         assert!(frag.sql.contains("FILTER (WHERE"));
         assert!(frag.sql.contains("\"pay_cents\""));
         assert!(!frag.sql.contains("paid"));
