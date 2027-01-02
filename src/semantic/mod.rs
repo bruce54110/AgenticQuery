@@ -6,6 +6,8 @@ mod model;
 mod parser;
 mod validate;
 
+pub mod metric_query;
+
 pub use error::{ModelSpecError, ModelSpecErrorCode};
 pub use expr::{
     AggFunc, BinaryOp, ColumnNamespace, Expr, ExprSummary, ExpressionKind, ParsedExpression,

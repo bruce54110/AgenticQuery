@@ -6,7 +6,7 @@ use r2d2::Pool;
 use serde_json::Value;
 
 use crate::datasource::error::SourceQueryError;
-use crate::engine::value_ref_to_json;
+use crate::duck::value_ref_to_json;
 use crate::model::CompiledQuery;
 
 pub(crate) fn execute_compiled_on_pool(
