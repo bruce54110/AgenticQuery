@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Internal `agentic_query::semantic` library foundation for semantic model YAML loading (safe pre-scan, defaults, embedded `policy` validation) and restricted expression parsing (whitelist AST, static type and cross-reference checks, stable domain error codes with YAML source chains). Does not change existing CLI commands or contracts.
 - Initial `agentic-query` Rust crate and CLI with self-designed JSON query DSL (`QueryDsl`).
 - In-process DuckDB 2.0+ (`bundled`) integration using only the official `mysql` extension.
 - Read-only MySQL attachment via temporary `CREATE TEMPORARY SECRET` and `ATTACH ... READ_ONLY`.

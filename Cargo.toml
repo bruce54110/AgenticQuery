@@ -25,6 +25,7 @@ clap = { version = "4", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt"] }
 r2d2 = "0.8.10"
+serde_yaml = "0.9"
 
 [dev-dependencies]
 jsonschema = { version = "0.68", default-features = false}

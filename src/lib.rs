@@ -10,6 +10,7 @@ pub mod engine;
 pub mod error;
 pub mod model;
 pub mod query;
+pub mod semantic;
 pub mod sql_compiler;
 
 pub(crate) mod datasource;

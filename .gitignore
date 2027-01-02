@@ -1,6 +1,11 @@
 # Rust build artifacts
 /target
 *.rs.bk
+*.rlib
+*.prof*
+.idea/
+*.log
+.DS_Store
 .env*
 !.env.example
 
