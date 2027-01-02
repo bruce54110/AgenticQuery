@@ -3,12 +3,12 @@ mod metric_query_support;
 use std::collections::BTreeSet;
 
 use agentic_query::semantic::metric_query::compile_metric_query;
-use metric_query_support::base_model;
+use metric_query_support::{base_model, time_model};
 use serde_json::{Value, json};
 
 fn schema_json() -> Value {
     serde_json::from_str(include_str!(
-        "../specs/004-single-dataset-compiler/contracts/query-request.schema.json"
+        "../specs/005-time-and-guardrails/contracts/query-request.schema.json"
     ))
     .expect("schema json parses")
 }
@@ -28,10 +28,18 @@ fn us2_schema_root_and_defs_shape() {
     assert_eq!(s["additionalProperties"], json!(false));
     assert_eq!(
         property_keys(&s),
-        ["metrics", "dimensions", "filters", "sort", "limit"]
-            .into_iter()
-            .map(String::from)
-            .collect::<BTreeSet<_>>()
+        [
+            "metrics",
+            "dimensions",
+            "filters",
+            "sort",
+            "limit",
+            "time_range",
+            "time_field"
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect::<BTreeSet<_>>()
     );
     let filter_def = &s["$defs"]["filter"];
     assert_eq!(filter_def["additionalProperties"], json!(false));
@@ -154,4 +162,107 @@ fn us2_documented_schema_vs_code_boundaries() {
         let err = compile_metric_query(&model, &req).unwrap_err();
         assert_eq!(err.code_str(), expected_code, "{req}");
     }
+}
+
+#[test]
+fn us2_time_range_schema_contract_alignment() {
+    let schema = schema_json();
+    let validator = jsonschema::validator_for(&schema).expect("schema compiles");
+    let model = time_model(false);
+
+    let positives = [
+        json!({"metrics":["cash_received"],"time_range":{"start":"2026-12-01","end":"2026-12-02"}}),
+        json!({"metrics":["order_amount","cash_received"],"time_field":"paid_at","time_range":{"start":"2026-12-01","end":"2026-12-02"}}),
+        json!({"metrics":["order_amount"],"time_field":"created_at","time_range":{"start":"2028-02-28","end":"2028-02-29"}}),
+        json!({"metrics":["order_amount"],"time_range":{"start":"2026-01-01","end":"2026-01-01"}}),
+    ];
+    for req in positives {
+        assert!(validator.is_valid(&req), "schema should accept {req}");
+        assert!(
+            compile_metric_query(&model, &req).is_ok(),
+            "code should accept {req}"
+        );
+    }
+
+    // 6 个已声明指标模型（显式 time_field 避免 US1 默认时间冲突干扰数量护栏判断）
+    let mut m6 = time_model(false);
+    let mut extra = m6.datasets[0].metrics[0].clone();
+    extra.name = "extra_metric".to_string();
+    m6.datasets[0].metrics.push(extra);
+    let six_metrics = json!({
+        "metrics":["order_amount","paid_amount","cash_received","paid_order_count","total_order_count","extra_metric"],
+        "time_field":"created_at"
+    });
+    let five_dims = json!({
+        "metrics":["total_order_count"],
+        "dimensions":["product_id","status","order_amount","pay_amount","order_id"]
+    });
+
+    let negatives = [
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":{"start":"2026-12-01","end":"2026-12-02","last_days":7}}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":{"last_days":7}}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":null}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":"x"}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":{"end":"2026-12-02"}}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":{"start":"2026-12-01"}}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_range":{"start":"2026-1-1","end":"2026-12-02"}}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_field":""}),
+        ),
+        (
+            model.clone(),
+            json!({"metrics":["order_amount"],"time_field":null}),
+        ),
+        (m6.clone(), six_metrics),
+        (model.clone(), five_dims),
+    ];
+    for (m, req) in negatives {
+        assert!(!validator.is_valid(&req), "schema should reject {req}");
+        assert!(
+            compile_metric_query(&m, &req).is_err(),
+            "code should reject {req}"
+        );
+    }
+
+    // 契约文档差异：历法真实日期与跨自然日跨度由代码额外校验
+    let impossible_date =
+        json!({"metrics":["order_amount"],"time_range":{"start":"2026-02-30","end":"2026-03-02"}});
+    assert!(validator.is_valid(&impossible_date));
+    assert_eq!(
+        compile_metric_query(&model, &impossible_date)
+            .unwrap_err()
+            .code_str(),
+        "TIME_RANGE_INVALID"
+    );
+    let span91 =
+        json!({"metrics":["order_amount"],"time_range":{"start":"2026-01-01","end":"2026-04-01"}});
+    assert!(validator.is_valid(&span91));
+    assert_eq!(
+        compile_metric_query(&model, &span91)
+            .unwrap_err()
+            .code_str(),
+        "TIME_RANGE_EXCEEDS_LIMIT"
+    );
 }

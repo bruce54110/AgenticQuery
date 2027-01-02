@@ -6,16 +6,23 @@ use serde_json::{Value, json};
 use crate::duck::{timestamp_micros_to_local_string, value_ref_to_json};
 use crate::semantic::ModelFile;
 
-use super::compiler::compile_metric_query;
+use super::compiler::compile_validated;
 use super::error::MetricQueryError;
+use super::request::validate_query_params;
 
 /// 指标查询在真实引擎上的执行结果（列顺序与行内位置一一对应）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MetricQueryResult {
+    /// 模型逻辑名（`model.name`）。
+    pub model: String,
     /// 有序列名列表（与 `CompiledMetricQuery.columns` 一致）。
     pub columns: Vec<String>,
     /// 行值列表，每行长度恒等于 `columns.len()`。
     pub rows: Vec<Vec<Value>>,
+    /// 行数，恒等于 `rows.len()`。
+    pub row_count: u64,
+    /// 本次实际生效的口径回显对象（必填，非可选）。
+    pub applied: super::applied::AppliedMetadata,
 }
 
 /// 把引擎单元格值转换为符合契约的 JSON：
@@ -45,18 +52,19 @@ fn metric_value_to_json(v: ValueRef<'_>) -> Value {
 
 /// 校验并编译单数据集指标查询后在给定的真实 DuckDB 连接上参数绑定执行。
 ///
-/// 内部第一行调用 `compile_metric_query`；遇到任何前置校验错误立即返回，不执行任何 SQL。
+/// 内部先调用 `validate_query_params` 与共享编译器 `compile_validated`；遇到前置错误立即返回，不执行 SQL。
 ///
 /// # Errors
 ///
-/// - 与 `compile_metric_query` 相同的全部前置校验错误。
+/// - 与 `compile_metric_query` 相同的全部前置校验错误（含 02 参数错误码与 5 个时间口径错误码）。
 /// - `QueryExecutionFailed`（`QUERY_EXECUTION_FAILED`）：底层 `prepare` 或执行失败，原始 `duckdb::Error` 可通过 `Error::source()` 获取。
 pub fn execute_metric_query(
     conn: &duckdb::Connection,
     model: &ModelFile,
     request: &Value,
 ) -> Result<MetricQueryResult, MetricQueryError> {
-    let compiled = compile_metric_query(model, request)?;
+    let validated = validate_query_params(model, request)?;
+    let compiled = compile_validated(model, &validated)?;
     let mut stmt = conn.prepare(&compiled.sql).map_err(|e| {
         MetricQueryError::query_execution_failed("failed to prepare metric query", e)
     })?;
@@ -80,9 +88,13 @@ pub fn execute_metric_query(
         rows_out.push(row_vals);
     }
 
+    let row_count = rows_out.len() as u64;
     Ok(MetricQueryResult {
+        model: model.name.clone(),
         columns: compiled.columns,
         rows: rows_out,
+        row_count,
+        applied: super::applied::build_applied(model, &validated),
     })
 }
 

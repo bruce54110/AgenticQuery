@@ -159,3 +159,79 @@ pub fn jq_contains(haystack: &Value, needle: &str) -> bool {
 pub fn json_req(metrics: &[&str]) -> Value {
     json!({"metrics": metrics})
 }
+
+pub fn time_model_yaml(require_time_range: bool) -> String {
+    let req_tr = if require_time_range { "true" } else { "false" };
+    format!(
+        r#"
+name: sales_demo
+description: Stage 03 canonical sales model with time axes
+datasets:
+  - name: orders
+    source: orders
+    primary_key: [order_id]
+    fields:
+      - {{name: order_id, expression: "order_id", datatype: string}}
+      - {{name: product_id, expression: "product_id", datatype: string}}
+      - {{name: order_amount, expression: "order_amount", datatype: number}}
+      - {{name: pay_amount, expression: "pay_amount", datatype: number}}
+      - {{name: status, expression: "status", datatype: string}}
+      - {{name: is_test, expression: "is_test", datatype: boolean, exposed: false}}
+      - {{name: created_at, expression: "created_at", datatype: timestamp}}
+      - {{name: paid_at, expression: "paid_at", datatype: timestamp}}
+    metrics:
+      - {{name: order_amount, label: 下单成交额, expression: SUM(order_amount), time_field: created_at}}
+      - name: paid_amount
+        label: 支付成交额
+        expression: "SUM(pay_amount) FILTER (WHERE status IN ('paid', 'settled'))"
+        time_field: paid_at
+      - name: cash_received
+        label: 实收金额
+        expression: "SUM(pay_amount) FILTER (WHERE status = 'paid')"
+        time_field: paid_at
+      - name: paid_order_count
+        label: 支付订单数
+        expression: "COUNT(*) FILTER (WHERE status = 'paid')"
+        time_field: paid_at
+      - {{name: total_order_count, label: 总订单数, expression: COUNT(*), time_field: created_at}}
+trust:
+  timezone: Asia/Shanghai
+  require_time_range: {req_tr}
+  max_time_span_days: 90
+  default_limit: 50
+  max_limit: 200
+  fixed_filters:
+    - {{field: is_test, op: eq, value: false}}
+"#
+    )
+}
+
+pub fn time_model(require_time_range: bool) -> ModelFile {
+    parse_model(&time_model_yaml(require_time_range)).expect("stage 03 time model must be valid")
+}
+
+pub fn write_demo_files(
+    dir: &std::path::Path,
+    model_yaml: &str,
+    csv_text: &str,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let model_path = dir.join("model.yaml");
+    let csv_path = dir.join("orders.csv");
+    std::fs::write(&model_path, model_yaml).expect("write model yaml");
+    std::fs::write(&csv_path, csv_text).expect("write orders csv");
+    (model_path, csv_path)
+}
+
+pub fn sample_orders_csv() -> String {
+    [
+        "order_id,product_id,order_amount,pay_amount,status,is_test,created_at,paid_at",
+        "O1,P1,100,100,paid,false,2026-12-01 10:00:00,2026-12-01 10:05:00",
+        "O2,P1,200,200,paid,false,2026-12-01 11:00:00,2026-12-01 11:05:00",
+        "O3,P2,50,50,paid,true,2026-12-01 12:00:00,2026-12-01 12:05:00",
+        "O4,P3,80,80,settled,false,2026-12-02 09:00:00,2026-12-02 09:05:00",
+        "O5,P2,60,0,created,false,2026-12-02 10:00:00,",
+        "O6,P1,40,40,paid,false,2026-12-02 23:50:00,2026-12-03 00:05:00",
+    ]
+    .join("\n")
+        + "\n"
+}

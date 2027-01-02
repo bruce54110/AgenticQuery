@@ -14,6 +14,16 @@ pub enum MetricQueryErrorCode {
     FieldNotExposed,
     /// 前置校验通过后底层 DuckDB 执行查询失败。
     QueryExecutionFailed,
+    /// 时间窗结构、日期格式或起止先后顺序非法。
+    TimeRangeInvalid,
+    /// 模型 `require_time_range` 要求时间窗但请求未提供。
+    TimeRangeRequired,
+    /// 自然日跨度超过 `trust.max_time_span_days` 上限。
+    TimeRangeExceedsLimit,
+    /// 指标默认时间字段冲突或部分缺失导致口径不明确。
+    TimeFieldAmbiguous,
+    /// 未显式指定时间字段且全部默认回退候选均无可用值。
+    TimeFieldRequired,
 }
 
 impl MetricQueryErrorCode {
@@ -24,6 +34,11 @@ impl MetricQueryErrorCode {
             Self::NameNotFound => "E_NAME_NOT_FOUND",
             Self::FieldNotExposed => "FIELD_NOT_EXPOSED",
             Self::QueryExecutionFailed => "QUERY_EXECUTION_FAILED",
+            Self::TimeRangeInvalid => "TIME_RANGE_INVALID",
+            Self::TimeRangeRequired => "TIME_RANGE_REQUIRED",
+            Self::TimeRangeExceedsLimit => "TIME_RANGE_EXCEEDS_LIMIT",
+            Self::TimeFieldAmbiguous => "TIME_FIELD_AMBIGUOUS",
+            Self::TimeFieldRequired => "TIME_FIELD_REQUIRED",
         }
     }
 }
@@ -93,6 +108,69 @@ impl MetricQueryError {
             format!("field '{field_name}' is not exposed for grouping or filtering"),
             path,
             json!({ "field": field_name }),
+            None,
+        )
+    }
+
+    /// 构造时间窗格式/结构非法错误（TIME_RANGE_INVALID）。
+    pub(crate) fn time_invalid(
+        path: Option<String>,
+        message: impl Into<String>,
+        details: Value,
+    ) -> Self {
+        Self::new(
+            MetricQueryErrorCode::TimeRangeInvalid,
+            message,
+            path,
+            details,
+            None,
+        )
+    }
+
+    /// 构造必填时间窗缺失错误（TIME_RANGE_REQUIRED）。
+    pub(crate) fn time_required(
+        path: Option<String>,
+        message: impl Into<String>,
+        details: Value,
+    ) -> Self {
+        Self::new(
+            MetricQueryErrorCode::TimeRangeRequired,
+            message,
+            path,
+            details,
+            None,
+        )
+    }
+
+    /// 构造时间跨度超限错误（TIME_RANGE_EXCEEDS_LIMIT），固定记录实际天数与配置上限。
+    pub(crate) fn time_span_exceeded(span_days: i64, max_days: i64) -> Self {
+        Self::new(
+            MetricQueryErrorCode::TimeRangeExceedsLimit,
+            "time range span exceeds configured maximum days",
+            Some("time_range".to_string()),
+            json!({"span_days": span_days, "max_time_span_days": max_days}),
+            None,
+        )
+    }
+
+    /// 构造指标默认时间口径冲突或部分缺失错误（TIME_FIELD_AMBIGUOUS）。
+    pub(crate) fn time_field_ambiguous(details: Value) -> Self {
+        Self::new(
+            MetricQueryErrorCode::TimeFieldAmbiguous,
+            "metrics default time fields are conflicting or partially missing; specify time_field",
+            Some("time_field".to_string()),
+            details,
+            None,
+        )
+    }
+
+    /// 构造无任何可用默认时间字段错误（TIME_FIELD_REQUIRED）。
+    pub(crate) fn time_field_required(details: Value) -> Self {
+        Self::new(
+            MetricQueryErrorCode::TimeFieldRequired,
+            "no default time field available; specify time_field explicitly",
+            Some("time_range".to_string()),
+            details,
             None,
         )
     }
@@ -219,6 +297,56 @@ mod tests {
                 .contains("table_that_does_not_exist_999")
         );
         assert!(!err.retryable());
+    }
+
+    #[test]
+    fn stage03_time_error_codes_and_constructors_match_contract() {
+        assert_eq!(
+            MetricQueryErrorCode::TimeRangeInvalid.as_str(),
+            "TIME_RANGE_INVALID"
+        );
+        assert_eq!(
+            MetricQueryErrorCode::TimeRangeRequired.as_str(),
+            "TIME_RANGE_REQUIRED"
+        );
+        assert_eq!(
+            MetricQueryErrorCode::TimeRangeExceedsLimit.as_str(),
+            "TIME_RANGE_EXCEEDS_LIMIT"
+        );
+        assert_eq!(
+            MetricQueryErrorCode::TimeFieldAmbiguous.as_str(),
+            "TIME_FIELD_AMBIGUOUS"
+        );
+        assert_eq!(
+            MetricQueryErrorCode::TimeFieldRequired.as_str(),
+            "TIME_FIELD_REQUIRED"
+        );
+
+        let e1 = MetricQueryError::time_invalid(
+            Some("time_range.start".into()),
+            "bad date",
+            json!({"reason": "invalid_date_format"}),
+        );
+        assert_eq!(e1.code_str(), "TIME_RANGE_INVALID");
+        assert_eq!(e1.path(), Some("time_range.start"));
+        let e2 = MetricQueryError::time_required(Some("time_range".into()), "required", json!({}));
+        assert_eq!(e2.code_str(), "TIME_RANGE_REQUIRED");
+        assert_eq!(e2.path(), Some("time_range"));
+        let e3 = MetricQueryError::time_span_exceeded(91, 90);
+        assert_eq!(e3.code_str(), "TIME_RANGE_EXCEEDS_LIMIT");
+        assert_eq!(
+            e3.details(),
+            &json!({"span_days": 91, "max_time_span_days": 90})
+        );
+        let e4 = MetricQueryError::time_field_ambiguous(json!({}));
+        assert_eq!(e4.code_str(), "TIME_FIELD_AMBIGUOUS");
+        assert_eq!(e4.path(), Some("time_field"));
+        let e5 = MetricQueryError::time_field_required(json!({}));
+        assert_eq!(e5.code_str(), "TIME_FIELD_REQUIRED");
+        assert_eq!(e5.path(), Some("time_range"));
+        for e in [&e1, &e2, &e3, &e4, &e5] {
+            assert!(!e.retryable());
+        }
     }
 
     #[test]

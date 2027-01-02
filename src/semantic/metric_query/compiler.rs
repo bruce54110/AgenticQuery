@@ -78,7 +78,7 @@ fn join_fragments(parts: Vec<SqlFragment>, separator: &str) -> SqlFragment {
 }
 
 /// 对单个物理列/输出别名做双引号转义（内部 " 双写），并拒绝空串、NUL 或超 128 字符标识符。
-fn quote_ident(name: &str) -> Result<String, MetricQueryError> {
+pub(crate) fn quote_ident(name: &str) -> Result<String, MetricQueryError> {
     if name.is_empty() || name.contains('\0') || name.chars().count() > MAX_IDENT_CHARS {
         return Err(MetricQueryError::invalid_query(
             None,
@@ -562,6 +562,7 @@ fn projection_fragment(expr: SqlFragment, alias: &str) -> Result<SqlFragment, Me
 /// trust.fixed_filters 与 policy.dataset_filters[当前主事实名] 统一并列 AND，置于最内层使请求过滤无法绕过。
 fn build_from_fragment(
     model: &ModelFile,
+    validated: &super::request::ValidatedQuery,
     fields: &mut FieldAstCache<'_>,
 ) -> Result<SqlFragment, MetricQueryError> {
     let dataset = &fields.dataset;
@@ -576,19 +577,42 @@ fn build_from_fragment(
         .and_then(|p| p.dataset_filters.get(&dataset.name))
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let inner_filters: Vec<SqlFragment> = model
+    let mut inner_filters: Vec<SqlFragment> = model
         .trust
         .fixed_filters
         .iter()
         .chain(policy_filters.iter())
         .map(|param| model_filter_fragment(param, fields))
         .collect::<Result<_, _>>()?;
+    if let Some(w) = &validated.time_window {
+        inner_filters.push(time_filter_fragment(w, fields)?);
+    }
     if !inner_filters.is_empty() {
         from.push(SqlFragment::raw(" WHERE "));
         from.push(join_fragments(inner_filters, " AND "));
     }
     from.push(SqlFragment::raw(") AS base"));
     Ok(from)
+}
+
+/// 生成内层源表扫描的时间窗左闭右开比较片段（边界文本全部走 ? 参数绑定并显式按 TIMESTAMP 比较）。
+fn time_filter_fragment(
+    w: &super::time::TimeWindow,
+    fields: &mut FieldAstCache<'_>,
+) -> Result<SqlFragment, MetricQueryError> {
+    let mut start_part = fields.field_sql(w.time_field_index)?;
+    start_part.push(SqlFragment::raw(" >= CAST("));
+    start_part.push(SqlFragment::param(BoundValue::Text(w.start_bound.clone())));
+    start_part.push(SqlFragment::raw(" AS TIMESTAMP)"));
+
+    let mut end_part = fields.field_sql(w.time_field_index)?;
+    end_part.push(SqlFragment::raw(" < CAST("));
+    end_part.push(SqlFragment::param(BoundValue::Text(
+        w.end_exclusive_bound.clone(),
+    )));
+    end_part.push(SqlFragment::raw(" AS TIMESTAMP)"));
+
+    Ok(join_fragments(vec![start_part, end_part], " AND ").wrapped())
 }
 
 /// 生成外层请求级 WHERE 片段（多个请求过滤之间 AND 且各自括号包裹），只在外层收窄基础行集。
@@ -647,20 +671,27 @@ fn build_order_fragment(validated: &ValidatedQuery) -> SqlFragment {
     }
 }
 
-/// 校验单数据集指标查询请求并编译为参数化 SQL，不执行或探测任何数据表。
+/// 校验单数据集指标查询请求（含 `time_range`/`time_field`）并编译为参数化 SQL。
 ///
-/// 目标数据集固定为 `model.datasets[0]`。纯内存、零 IO，可在物理表尚不存在时调用。
+/// 纯内存、零 IO，不执行或探测任何数据表；时间边界作为参数绑定到最内层源表 `WHERE` 中。
 ///
 /// # Errors
 ///
-/// - `InvalidQuery`（`E_INVALID_QUERY`）：未知键、`time_range`/`time_field`、空或重复数组、过滤值类型或长度非法、`sort`/`limit` 非法、输出列名冲突等。
-/// - `NameNotFound`（`E_NAME_NOT_FOUND`）：指标、维度或过滤字段未在 `datasets[0]` 声明。
-/// - `FieldNotExposed`（`FIELD_NOT_EXPOSED`）：请求侧引用了 `exposed=false` 的当前数据集字段。
+/// - `E_INVALID_QUERY`、`E_NAME_NOT_FOUND`、`FIELD_NOT_EXPOSED`：02 参数、名称与开放权限错误。
+/// - `TIME_RANGE_INVALID`、`TIME_RANGE_REQUIRED`、`TIME_RANGE_EXCEEDS_LIMIT`、`TIME_FIELD_AMBIGUOUS`、`TIME_FIELD_REQUIRED`：时间窗与时间轴口径错误。
 pub fn compile_metric_query(
     model: &ModelFile,
     request: &Value,
 ) -> Result<CompiledMetricQuery, MetricQueryError> {
     let validated = validate_query_params(model, request)?;
+    compile_validated(model, &validated)
+}
+
+/// 使用已校验的查询参数组装参数化 SQL（编译入口与执行入口共用，保证产物完全一致）。
+pub(crate) fn compile_validated(
+    model: &ModelFile,
+    validated: &ValidatedQuery,
+) -> Result<CompiledMetricQuery, MetricQueryError> {
     let dataset = model.datasets.first().ok_or_else(|| {
         MetricQueryError::invalid_query(
             Some("dataset".to_string()),
@@ -670,11 +701,11 @@ pub fn compile_metric_query(
     })?;
     let mut fields = FieldAstCache::new(dataset);
 
-    let (select_frag, columns) = build_select_fragment(&validated, &mut fields)?;
-    let from_frag = build_from_fragment(model, &mut fields)?;
-    let where_frag = build_where_fragment(&validated, &mut fields)?;
-    let group_frag = build_group_fragment(&validated);
-    let order_frag = build_order_fragment(&validated);
+    let (select_frag, columns) = build_select_fragment(validated, &mut fields)?;
+    let from_frag = build_from_fragment(model, validated, &mut fields)?;
+    let where_frag = build_where_fragment(validated, &mut fields)?;
+    let group_frag = build_group_fragment(validated);
+    let order_frag = build_order_fragment(validated);
     let limit_frag = SqlFragment {
         sql: "LIMIT ?".to_string(),
         params: vec![BoundValue::Int(validated.limit)],

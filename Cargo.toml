@@ -16,6 +16,10 @@ path = "src/lib.rs"
 name = "agentic-query"
 path = "src/main.rs"
 
+[[bin]]
+name = "semantic-demo"
+path = "src/bin/semantic_demo.rs"
+
 [dependencies]
 duckdb = { version = "~1.20001.0", features = ["bundled", "r2d2"] }
 serde = { version = "1", features = ["derive"] }
@@ -26,6 +30,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt"] }
 r2d2 = "0.8.10"
 serde_yaml = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 jsonschema = { version = "0.68", default-features = false}

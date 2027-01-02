@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Natural-day time windows (`time_range`), explicit and default time-axis selection (`time_field` with ambiguity/fallback rules), pre-execution query cost guardrails (time span, required time window, metric/dimension counts), `applied` metadata echo on the unified metric query result, and the standalone `semantic-demo` CSV local CLI demo binary. Does not change existing CLI commands or contracts.
 - Internal `agentic_query::semantic::metric_query` library module for single-dataset metric query validation, parameter-bound SQL compilation (dry-run) with inner `trust.fixed_filters` and model `policy.dataset_filters` injection, native aggregate `FILTER` semantics, and real DuckDB execution with stable domain error codes. Does not change existing CLI commands or contracts.
 - Internal `agentic_query::semantic` library foundation for semantic model YAML loading (safe pre-scan, defaults, embedded `policy` validation) and restricted expression parsing (whitelist AST, static type and cross-reference checks, stable domain error codes with YAML source chains). Does not change existing CLI commands or contracts.
 - Initial `agentic-query` Rust crate and CLI with self-designed JSON query DSL (`QueryDsl`).

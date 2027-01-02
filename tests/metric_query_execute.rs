@@ -314,7 +314,13 @@ fn us3_output_only_requested_columns_in_order() {
     assert!(result.rows.iter().all(|r| r.len() == 2));
     let ser = serde_json::to_value(&result).unwrap();
     let s = ser.to_string();
-    assert!(!s.contains("is_test") && !s.contains("extra_note") && !s.contains("order_id"));
+    assert!(
+        !result
+            .columns
+            .iter()
+            .any(|c| c == "is_test" || c == "order_id")
+    );
+    assert!(!s.contains("extra_note"));
 
     let rev = execute_metric_query(
         &conn,

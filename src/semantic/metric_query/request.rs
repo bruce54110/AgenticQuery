@@ -7,27 +7,41 @@ use crate::semantic::{DataType, DatasetDef, FilterOpKind, ModelFile};
 use super::error::MetricQueryError;
 
 const MAX_IN_ITEMS: usize = 1_000;
-const TOP_ALLOWED_KEYS: [&str; 5] = ["metrics", "dimensions", "filters", "sort", "limit"];
+const MAX_METRICS_PER_QUERY: usize = 5;
+const MAX_DIMENSIONS_PER_QUERY: usize = 4;
+const TOP_ALLOWED_KEYS: [&str; 7] = [
+    "metrics",
+    "dimensions",
+    "filters",
+    "sort",
+    "limit",
+    "time_range",
+    "time_field",
+];
 const FILTER_ALLOWED_KEYS: [&str; 3] = ["field", "op", "value"];
 const SORT_ALLOWED_KEYS: [&str; 2] = ["by", "order"];
 
+#[derive(Debug)]
 pub(crate) struct ValidatedFilter {
     pub field_index: usize,
     pub op: FilterOpKind,
     pub value: Value,
 }
 
+#[derive(Debug)]
 pub(crate) struct ValidatedSort {
     pub position: usize,
     pub descending: bool,
 }
 
+#[derive(Debug)]
 pub(crate) struct ValidatedQuery {
     pub dimensions: Vec<usize>,
     pub metrics: Vec<usize>,
     pub filters: Vec<ValidatedFilter>,
     pub sort: Vec<ValidatedSort>,
     pub limit: i64,
+    pub time_window: Option<super::time::TimeWindow>,
 }
 
 struct ResolvedFilter<'a> {
@@ -93,19 +107,22 @@ fn required_string_field<'a>(
     }
 }
 
-/// 阶段 1：拒绝非对象入参、time_range/time_field 及未知顶层/嵌套键，并核对各数组与必填键类型。
-/// 本阶段刻意不解析 op/order 枚举值，防止 serde 提前失败破坏 FR-014 跨字段优先级。
+/// 阶段 1：拒绝非对象入参与未在白名单内的未知顶层/嵌套键，校验 `time_field` 非空字符串类型及各数组形状。
+/// 本阶段刻意不解析 op/order 枚举值，防止提前失败破坏跨字段优先级。
 fn stage1_validate_structure(request: &Value) -> Result<&Map<String, Value>, MetricQueryError> {
     let map = request
         .as_object()
         .ok_or_else(|| invalid(None, "query request must be a JSON object", json!({})))?;
-    if map.contains_key("time_range") {
-        return Err(unknown_key_error("time_range", "time_range"));
-    }
-    if map.contains_key("time_field") {
-        return Err(unknown_key_error("time_field", "time_field"));
-    }
     check_unknown_keys(map, &TOP_ALLOWED_KEYS, str::to_string)?;
+    if let Some(tf) = map.get("time_field")
+        && !tf.as_str().is_some_and(|s| !s.is_empty())
+    {
+        return Err(invalid(
+            Some("time_field".to_string()),
+            "time_field must be a non-empty string when provided",
+            json!({}),
+        ));
+    }
 
     if !map.get("metrics").is_some_and(Value::is_array) {
         return Err(invalid(
@@ -548,7 +565,35 @@ fn validate_sort_and_limit(
     Ok((sort, effective_limit))
 }
 
-/// 按 FR-014 固定五阶段顺序执行完整入参校验：结构/未知键 → 数组形状 → 名称与开放权限 → 过滤值/sort/limit 值域。
+/// 校验单次请求的指标/维度数量护栏（上限固定 5 与 4，针对请求数量而非模型声明总数）。
+/// 置于结构检查之后、数组去重与名称解析之前，确保满足 FR-011 优先级。
+fn check_count_guardrails(map: &Map<String, Value>) -> Result<(), MetricQueryError> {
+    if map
+        .get("metrics")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.len() > MAX_METRICS_PER_QUERY)
+    {
+        return Err(invalid(
+            Some("metrics".to_string()),
+            "number of metrics per query exceeds limit of 5",
+            json!({"reason": "max_metrics_exceeded"}),
+        ));
+    }
+    if map
+        .get("dimensions")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.len() > MAX_DIMENSIONS_PER_QUERY)
+    {
+        return Err(invalid(
+            Some("dimensions".to_string()),
+            "number of dimensions per query exceeds limit of 4",
+            json!({"reason": "max_dimensions_exceeded"}),
+        ));
+    }
+    Ok(())
+}
+
+/// 按 FR-014 固定顺序执行完整入参校验：结构/未知键 → 数组形状 → 名称与开放权限 → 过滤值/sort/limit 值域。
 pub(crate) fn validate_query_params(
     model: &ModelFile,
     request: &Value,
@@ -561,6 +606,7 @@ pub(crate) fn validate_query_params(
         )
     })?;
     let map = stage1_validate_structure(request)?;
+    check_count_guardrails(map)?;
     let shapes = stage2_validate_shapes(map)?;
     let resolved = stage3_resolve_names(dataset, map, &shapes)?;
     let filters = validate_filters_values(dataset, &resolved.filters)?;
@@ -573,11 +619,30 @@ pub(crate) fn validate_query_params(
         shapes.limit,
     )?;
 
+    let time_window = super::time::resolve_time_window(model, dataset, map, &resolved.metrics)?;
     Ok(ValidatedQuery {
         dimensions: resolved.dimensions,
         metrics: resolved.metrics,
         filters,
         sort,
         limit,
+        time_window,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn count_guardrail_precedes_name_resolution() {
+        let model = crate::semantic::parse_model(
+            "name: t\ndatasets:\n  - name: d\n    source: d\n    primary_key: [f1]\n    fields:\n      - {name: f1, expression: f1, datatype: string}\n    metrics:\n      - {name: m1, label: M1, expression: COUNT(*)}\n",
+        )
+        .unwrap();
+        let req = json!({"metrics": ["u1","u2","u3","u4","u5","u6"]});
+        let err = validate_query_params(&model, &req).unwrap_err();
+        assert_eq!(err.code_str(), "E_INVALID_QUERY");
+        assert_eq!(err.details()["reason"], json!("max_metrics_exceeded"));
+    }
 }

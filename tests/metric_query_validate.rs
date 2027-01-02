@@ -36,12 +36,12 @@ fn us2_non_object_and_unknown_top_level_keys_rejected() {
     );
     assert_err(
         json!({"metrics":["total_order_count"],"time_range":{"start":"2026-01-01"}}),
-        "E_INVALID_QUERY",
+        "TIME_RANGE_INVALID",
         Some("time_range"),
     );
     assert_err(
         json!({"metrics":["total_order_count"],"time_range":null}),
-        "E_INVALID_QUERY",
+        "TIME_RANGE_INVALID",
         Some("time_range"),
     );
     assert_err(
